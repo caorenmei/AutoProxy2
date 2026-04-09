@@ -46,9 +46,6 @@ fn run_control_command(command: ControlCommand) {
 async fn serve() -> anyhow::Result<()> {
     let raw = fs::read_to_string("config.json")?;
     let config = AppConfig::from_json_str(&raw)?;
-    println!(
-        "proxy serving on {}:{}",
-        config.listen.host, config.listen.port
-    );
+    println!("proxy serving on {}", config.listen);
     Ok(())
 }

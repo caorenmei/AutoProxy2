@@ -5,16 +5,16 @@ use crate::error::AppError;
 /// 应用主配置。
 #[derive(Debug, Clone, Deserialize)]
 pub struct AppConfig {
-    /// 代理监听配置。
-    pub listen: ListenConfig,
-    /// 上游代理配置。
-    pub upstream: UpstreamConfig,
-    /// 预设规则配置。
-    pub preset_rules: PresetRulesConfig,
+    /// 代理监听地址，格式为 `{host}:{port}`。
+    pub listen: String,
+    /// 可选的上游代理地址，仅支持 HTTP/HTTPS。
+    pub upstream: Option<String>,
+    /// 可选的预设规则配置。
+    pub preset_rules: Option<PresetRulesConfig>,
     /// 用户规则配置。
     pub user_rules: UserRulesConfig,
-    /// 管理通道配置。
-    pub management: ManagementConfig,
+    /// 可选的管理地址，格式为 `{host}:{port}`。
+    pub management: Option<String>,
 }
 
 impl AppConfig {
@@ -25,13 +25,20 @@ impl AppConfig {
     ///
     /// # 返回
     /// - 成功时返回解析后的配置对象。
-    /// - 失败时返回格式错误或上游代理协议错误。
+    /// - 失败时返回配置格式错误或字段校验错误。
     pub fn from_json_str(input: &str) -> Result<Self, AppError> {
         let config: Self =
             serde_json::from_str(input).map_err(|err| AppError::InvalidInput(err.to_string()))?;
 
-        if !config.upstream.url.starts_with("http://")
-            && !config.upstream.url.starts_with("https://")
+        validate_host_port("listen", &config.listen)?;
+
+        if let Some(management) = &config.management {
+            validate_host_port("management", management)?;
+        }
+
+        if let Some(upstream) = &config.upstream
+            && !upstream.starts_with("http://")
+            && !upstream.starts_with("https://")
         {
             return Err(AppError::InvalidInput(
                 "upstream url must use http/https".into(),
@@ -42,22 +49,6 @@ impl AppConfig {
     }
 }
 
-/// 监听地址配置。
-#[derive(Debug, Clone, Deserialize)]
-pub struct ListenConfig {
-    /// 监听主机。
-    pub host: String,
-    /// 监听端口。
-    pub port: u16,
-}
-
-/// 上游代理配置。
-#[derive(Debug, Clone, Deserialize)]
-pub struct UpstreamConfig {
-    /// 上游代理地址，仅支持 HTTP/HTTPS。
-    pub url: String,
-}
-
 /// 预设规则配置。
 #[derive(Debug, Clone, Deserialize)]
 pub struct PresetRulesConfig {
@@ -66,7 +57,7 @@ pub struct PresetRulesConfig {
     /// 在线规则编码格式。
     pub encoding: String,
     /// 自动刷新间隔，单位秒。
-    pub refresh_interval_seconds: u64,
+    pub refresh_interval_seconds: Option<i64>,
     /// 拉取规则时是否经由上游代理。
     pub fetch_via_upstream: bool,
     /// 本地缓存文件路径。
@@ -79,14 +70,22 @@ pub struct UserRulesConfig {
     /// 用户规则文件路径。
     pub path: String,
     /// 自动重载检测间隔，单位秒。
-    pub reload_interval_seconds: u64,
+    pub reload_interval_seconds: Option<i64>,
 }
 
-/// 管理通道配置。
-#[derive(Debug, Clone, Deserialize)]
-pub struct ManagementConfig {
-    /// 管理通道主机。
-    pub host: String,
-    /// 管理通道端口。
-    pub port: u16,
+fn validate_host_port(field: &str, value: &str) -> Result<(), AppError> {
+    let (host, port) = value.rsplit_once(':').ok_or_else(|| {
+        AppError::InvalidInput(format!("{field} must use {{host}}:{{port}} format"))
+    })?;
+
+    if host.is_empty() || port.is_empty() {
+        return Err(AppError::InvalidInput(format!(
+            "{field} must use {{host}}:{{port}} format"
+        )));
+    }
+
+    port.parse::<u16>()
+        .map_err(|_| AppError::InvalidInput(format!("{field} port must be a valid u16")))?;
+
+    Ok(())
 }
