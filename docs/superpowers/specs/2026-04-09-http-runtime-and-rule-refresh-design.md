@@ -14,14 +14,14 @@
 4. 将 `user_rules.reload_interval_seconds` 改为可选；未配置、`0` 或负数均表示不轮询。
 5. 新增仓库内置的 `rules/gfwlist.txt`，文件内容为 base64 编码的 AutoProxy 规则。
 6. 形成 3 个编译目标：`autoproxy2`、`http_server`、`http_client`。
-7. 让 `autoproxy2` 通过共享 HTTP 库下载预设规则，并提供最小管理 HTTP 服务。
+7. 让 `autoproxy2` 通过共享 HTTP 库下载预设规则，并提供管理 HTTP 服务与对应 CLI 入口。
 8. 通过本地文件、HTTP 下载与双代理进程三层测试验证规则解析、刷新与代理可用性。
 9. 增加 GitHub Actions CI，执行格式、静态检查与测试。
 
 ## 非目标
 
 1. 不保留旧版对象形态的 `listen`、`upstream` 与 `management` 配置兼容。
-2. 不继续扩展原有文本管理命令协议。
+2. 不保留原有文本管理命令协议；管理能力统一收敛为 HTTP 接口与 CLI 调用。
 3. 不在本轮实现 SOCKS、HTTPS MITM、认证或缓存等高级代理能力。
 4. 不引入额外的规则编码格式；预设规则固定按 base64 AutoProxy 处理。
 
@@ -33,6 +33,7 @@
    - 主程序。
    - 负责配置解析、规则加载与刷新、HTTP 代理分流、可选管理 HTTP 服务。
    - 通过共享 `HttpClient` 下载预设规则。
+   - 提供 CLI 子命令调用管理 HTTP 接口，触发规则重载与刷新。
 2. **`http_server`**
    - 独立测试服务程序。
    - 支持最小 `hello, world` 响应。
@@ -90,7 +91,7 @@ src/
 4. `preset_rules.refresh_interval_seconds` 为可选；未配置、`0` 或负数表示不自动刷新。
 5. `user_rules.path` 继续作为本地用户规则文件路径。
 6. `user_rules.reload_interval_seconds` 为可选；未配置、`0` 或负数表示不自动重载。
-7. `management` 为可选；存在时启动最小 HTTP 服务并返回 `hello, world`。
+7. `management` 为可选；存在时启动管理 HTTP 服务。
 
 ## 共享 HTTP 库设计
 
@@ -98,13 +99,15 @@ src/
 
 `HttpServer` 提供两个基础能力：
 
-1. 固定文本响应，用于管理服务与最小健康检查。
+1. 固定文本响应，用于最小健康检查。
 2. 静态文件响应，用于测试时分发 `gfwlist.txt` 与目标站点资源。
 
 服务端不追求通用 Web 框架能力，只保留本轮需求所需的最小路由：
 
 - `GET /` 返回 `hello, world`
 - `GET /<file>` 从指定根目录读取文件并返回内容
+- `POST /reload_user` 触发用户规则重载
+- `POST /refresh_preset` 触发预设规则刷新
 
 ### `HttpClient`
 
@@ -129,7 +132,7 @@ src/
 4. 解码并解析 AutoProxy 规则，提取域名模式。
 5. 合并用户规则与预设规则，构建 matcher 与快照。
 6. 启动代理服务。
-7. 如果配置了 `management`，同时启动最小管理 HTTP 服务。
+7. 如果配置了 `management`，同时启动管理 HTTP 服务。
 
 ### 后台刷新
 
@@ -153,13 +156,23 @@ src/
 2. 目标主机命中规则时，但未配置 `upstream`，请求仍按直连处理。
 3. 目标主机未命中规则时，请求按直连处理。
 
-### 管理服务
+### 管理服务与 CLI
 
-`management` 不再承载旧版文本命令，仅提供最小 HTTP 服务：
+`management` 收敛为本地 HTTP 控制接口，接口最小集合如下：
 
 - `GET /` 返回 `hello, world`
+- `POST /reload_user` 立即重载本地用户规则
+- `POST /refresh_preset` 立即下载并刷新预设规则
 
-该服务的职责是验证最小 HTTP 监听能力与配置可选性，不承担复杂控制语义。
+`autoproxy2` 主程序保留命令选项，但命令本身不再直接操作内存状态，而是作为管理客户端调用上述 HTTP 接口。建议命令形态如下：
+
+```text
+autoproxy2 serve
+autoproxy2 reload-user-rules
+autoproxy2 refresh-preset-rules
+```
+
+当未配置 `management` 时，这两个管理命令直接返回显式错误，而不是静默忽略。
 
 ## 测试策略
 
@@ -182,6 +195,7 @@ src/
 1. `autoproxy2` 能通过 HTTP 下载预设规则。
 2. 修改 `gfwlist.txt` 对应的服务端文件后，刷新任务能重新拉取并替换 matcher。
 3. 当刷新间隔未配置、`0` 或负数时，不会触发自动刷新。
+4. `POST /reload_user` 与 `POST /refresh_preset` 能触发即时刷新。
 
 ### 3. 双代理集成测试
 
@@ -214,10 +228,10 @@ src/
 实现阶段需要同步更新以下文档，使其与最终代码一致：
 
 1. `README.md`：更新新配置格式、3 个编译目标与运行方式。
-2. `docs/architecture/proxy-service.md`：更新共享 HTTP 库、管理服务简化与刷新流。
+2. `docs/architecture/proxy-service.md`：更新共享 HTTP 库、管理接口与刷新流。
 3. `docs/guides/development.md`：补充本地调试 3 个编译目标、规则文件与测试方式。
-4. `docs/workflows/deployment.md`：更新部署所需配置格式与 CI 说明。
-5. `docs/workflows/business-flow.md`：更新规则下载、刷新与代理请求路径。
+4. `docs/workflows/deployment.md`：更新部署所需配置格式、管理端口与 CI 说明。
+5. `docs/workflows/business-flow.md`：更新规则下载、刷新、管理接口与代理请求路径。
 
 ## 验收标准
 
@@ -225,6 +239,8 @@ src/
 2. `autoproxy2` 能在配置 `preset_rules.url` 时下载并解析 base64 AutoProxy 规则。
 3. `rules/gfwlist.txt` 可通过本地文件测试与 HTTP 下载测试验证其编码与解析结果。
 4. `http_server` 能返回 `hello, world`，也能分发静态文件。
-5. `http_client` 能完成直连请求与经代理请求。
-6. 双 `autoproxy2` 进程的集成测试能够证明规则加载、刷新和代理链路可用。
-7. GitHub Actions 能自动执行格式检查、静态检查与测试。
+5. `management` 启用后，`POST /reload_user` 与 `POST /refresh_preset` 能生效。
+6. `autoproxy2` 的命令选项能够调用管理 HTTP 接口。
+7. `http_client` 能完成直连请求与经代理请求。
+8. 双 `autoproxy2` 进程的集成测试能够证明规则加载、刷新和代理链路可用。
+9. GitHub Actions 能自动执行格式检查、静态检查与测试。
