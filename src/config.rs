@@ -74,13 +74,17 @@ pub struct UserRulesConfig {
 }
 
 fn validate_host_port(field: &str, value: &str) -> Result<(), AppError> {
-    let (host, port) = value.rsplit_once(':').ok_or_else(|| {
-        AppError::InvalidInput(format!("{field} must use {{host}}:{{port}} format"))
-    })?;
+    let mut parts = value.split(':');
+    let host = parts.next().ok_or_else(|| invalid_host_port_format(field))?;
+    let port = parts.next().ok_or_else(|| invalid_host_port_format(field))?;
 
-    if host.is_empty() || port.is_empty() {
+    if parts.next().is_some() || host.is_empty() || port.is_empty() {
+        return Err(invalid_host_port_format(field));
+    }
+
+    if host.contains(char::is_whitespace) || host.contains('/') {
         return Err(AppError::InvalidInput(format!(
-            "{field} must use {{host}}:{{port}} format"
+            "{field} host contains invalid characters"
         )));
     }
 
@@ -88,4 +92,8 @@ fn validate_host_port(field: &str, value: &str) -> Result<(), AppError> {
         .map_err(|_| AppError::InvalidInput(format!("{field} port must be a valid u16")))?;
 
     Ok(())
+}
+
+fn invalid_host_port_format(field: &str) -> AppError {
+    AppError::InvalidInput(format!("{field} must use {{host}}:{{port}} format"))
 }

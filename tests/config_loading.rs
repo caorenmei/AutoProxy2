@@ -1,4 +1,4 @@
-use autoproxy2::config::AppConfig;
+use autoproxy2::{config::AppConfig, error::AppError};
 
 #[test]
 fn config_loads_valid_json() {
@@ -89,4 +89,47 @@ fn config_rejects_legacy_object_addresses() {
     let message = error.to_string();
     assert!(message.contains("invalid type"));
     assert!(message.contains("string"));
+}
+
+#[test]
+fn config_rejects_invalid_listen_address_formats() {
+    for invalid_listen in [
+        "http://127.0.0.1:8080",
+        ":8080",
+        "127.0.0.1",
+    ] {
+        let json = format!(
+            r#"{{
+                "listen": "{invalid_listen}",
+                "user_rules": {{
+                    "path": "rules/user.txt"
+                }}
+            }}"#
+        );
+
+        let error = AppConfig::from_json_str(&json).expect_err("config should fail");
+        assert!(matches!(
+            error,
+            AppError::InvalidInput(message)
+                if message.contains("listen")
+        ));
+    }
+}
+
+#[test]
+fn config_rejects_management_address_with_whitespace_in_host() {
+    let json = r#"{
+        "listen": "127.0.0.1:8080",
+        "user_rules": {
+            "path": "rules/user.txt"
+        },
+        "management": "bad host:9090"
+    }"#;
+
+    let error = AppConfig::from_json_str(json).expect_err("config should fail");
+    assert!(matches!(
+        error,
+        AppError::InvalidInput(message)
+            if message.contains("management") && message.contains("host")
+    ));
 }
