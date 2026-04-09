@@ -38,3 +38,14 @@
 └── README.md              # 项目总体说明 (简体中文)
 
 ```
+
+## 📌 当前仓库现状
+- **当前状态**：当前可确认的仓库内容主要为 `AGENTS.md`、`docs/` 与后续按工作流产出的文档。
+- **缺失内容**：尚未发现 `README.md`、`src/`、`tests/` 以及构建、测试、lint 脚本。
+- **执行要求**：在这些内容补全前，不得臆造命令、目录状态或实现细节。
+
+## 🤖 Copilot 对齐
+- **唯一实施来源**：`AGENTS.md` 是本仓库的唯一权威实施来源，所有实现与文档决策均以此为准。
+- **入口文件职责**：`.github/copilot-instructions.md` 仅作为 Copilot 会话入口，不重复维护完整规范正文。
+- **执行顺序**：任何 Copilot 会话在分析、规划、实现前，必须先阅读 `AGENTS.md`。
+- **冲突处理**：若 `.github/copilot-instructions.md` 与其他说明冲突，以 `AGENTS.md` 为准。
