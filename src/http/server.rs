@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::body::Incoming;
@@ -48,11 +48,13 @@ impl HttpServer {
     /// # 异常
     /// - 本方法不会抛出异常；所有失败都通过 `Result` 返回。
     pub async fn spawn(listen: &str, root: impl AsRef<Path>) -> anyhow::Result<Self> {
+        let root = root.as_ref();
+        validate_root(root).await?;
         let listener = TcpListener::bind(listen)
             .await
             .with_context(|| format!("绑定 HTTP 监听地址失败: {listen}"))?;
         let local_addr = listener.local_addr().context("读取 HTTP 本地监听地址失败")?;
-        let root = Arc::new(root.as_ref().to_path_buf());
+        let root = Arc::new(root.to_path_buf());
         let task = tokio::spawn(async move {
             loop {
                 let (stream, _) = match listener.accept().await {
@@ -114,6 +116,17 @@ impl HttpServer {
 impl Drop for HttpServer {
     fn drop(&mut self) {
         self.task.abort();
+    }
+}
+
+async fn validate_root(root: &Path) -> anyhow::Result<()> {
+    match tokio::fs::metadata(root).await {
+        Ok(metadata) if metadata.is_dir() => Ok(()),
+        Ok(_) => bail!("HTTP 根目录不是目录: {}", root.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            bail!("HTTP 根目录不存在: {}", root.display())
+        }
+        Err(error) => Err(error).with_context(|| format!("读取 HTTP 根目录失败: {}", root.display())),
     }
 }
 

@@ -43,6 +43,39 @@ async fn http_server_serves_hello_and_files() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn http_server_rejects_missing_root() {
+    let root = tempdir().expect("创建临时目录应成功");
+    let missing = root.path().join("missing-root");
+
+    let error = HttpServer::spawn("127.0.0.1:0", &missing)
+        .await
+        .expect_err("不存在的 root 应在启动前报错");
+
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("HTTP 根目录不存在"),
+        "错误信息应说明 root 不存在，实际为: {message}"
+    );
+}
+
+#[tokio::test]
+async fn http_server_rejects_file_root() {
+    let root = tempdir().expect("创建临时目录应成功");
+    let file_root = root.path().join("root.txt");
+    fs::write(&file_root, "not a directory").expect("写入测试文件应成功");
+
+    let error = HttpServer::spawn("127.0.0.1:0", &file_root)
+        .await
+        .expect_err("文件路径作为 root 应在启动前报错");
+
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("HTTP 根目录不是目录"),
+        "错误信息应说明 root 不是目录，实际为: {message}"
+    );
+}
+
 struct ChildGuard {
     child: Child,
 }
@@ -105,6 +138,37 @@ async fn http_server_binary_prints_bound_addr_and_serves_files() -> anyhow::Resu
         "sample rules from bin\n",
     )
     .await?;
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_server_binary_rejects_invalid_root_before_listening() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    let missing = root.path().join("missing-root");
+    let binary = std::env::var("CARGO_BIN_EXE_http_server")
+        .context("Cargo 应为集成测试提供 http_server 二进制路径")?;
+    let mut child = ChildGuard::spawn(
+        Command::new(binary)
+            .arg("--listen")
+            .arg("127.0.0.1:0")
+            .arg("--root")
+            .arg(&missing)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
+    let mut stdout = BufReader::new(child.stdout()?);
+    let mut addr = String::new();
+    stdout.read_line(&mut addr)?;
+    sleep(Duration::from_millis(100)).await;
+
+    assert!(addr.trim().is_empty(), "无效 root 时不应打印监听地址");
+    let status = child
+        .child
+        .try_wait()
+        .context("读取 http_server 退出状态失败")?
+        .expect("无效 root 时进程应立即退出");
+    assert!(!status.success(), "无效 root 应导致 http_server 非零退出");
 
     Ok(())
 }
