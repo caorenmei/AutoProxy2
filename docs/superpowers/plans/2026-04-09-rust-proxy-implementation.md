@@ -66,7 +66,7 @@
 - Create: `config.json`
 - Create: `rules/user.txt`
 
-- [ ] **Step 1: 创建 Cargo 配置与基础目录**
+- [x] **Step 1: 创建 Cargo 配置与基础目录**
 
 ```toml
 [package]
@@ -96,7 +96,7 @@ tempfile = "3.14"
 wiremock = "0.6"
 ```
 
-- [ ] **Step 2: 写入最小可编译入口**
+- [x] **Step 2: 写入最小可编译入口**
 
 ```rust
 // src/lib.rs
@@ -119,7 +119,7 @@ fn main() {
 }
 ```
 
-- [ ] **Step 3: 写入基础配置与规则样例**
+- [x] **Step 3: 写入基础配置与规则样例**
 
 ```json
 {
@@ -146,12 +146,12 @@ example.com
 *.example.org
 ```
 
-- [ ] **Step 4: 运行基线测试确认工程可编译**
+- [x] **Step 4: 运行基线测试确认工程可编译**
 
 Run: `cargo test`
 Expected: `test result: ok` 或 `0 passed`，工程成功编译
 
-- [ ] **Step 5: 提交骨架**
+- [x] **Step 5: 提交骨架**
 
 ```bash
 git add Cargo.toml src/main.rs src/lib.rs src/error.rs config.json rules/user.txt
@@ -166,7 +166,7 @@ git commit -m "chore: bootstrap rust proxy project"
 - Modify: `src/main.rs`
 - Test: `tests/config_loading.rs`
 
-- [ ] **Step 1: 写配置加载失败测试与成功测试**
+- [x] **Step 1: 写配置加载失败测试与成功测试**
 
 ```rust
 use autoproxy2::config::AppConfig;
@@ -220,12 +220,12 @@ fn config_rejects_non_http_upstream_url() {
 }
 ```
 
-- [ ] **Step 2: 运行单测确认失败**
+- [x] **Step 2: 运行单测确认失败**
 
 Run: `cargo test --test config_loading config_loads_valid_json -- --exact`
 Expected: FAIL，提示 `autoproxy2::config` 或 `AppConfig` 未定义
 
-- [ ] **Step 3: 写最小配置实现**
+- [x] **Step 3: 写最小配置实现**
 
 ```rust
 use crate::error::AppError;
@@ -256,7 +256,7 @@ impl AppConfig {
 }
 ```
 
-- [ ] **Step 4: 导出配置模块并让 CLI 读取 `config.json`**
+- [x] **Step 4: 导出配置模块并让 CLI 读取 `config.json`**
 
 ```rust
 // src/lib.rs
@@ -275,12 +275,12 @@ fn main() {
 }
 ```
 
-- [ ] **Step 5: 跑配置测试确认通过**
+- [x] **Step 5: 跑配置测试确认通过**
 
 Run: `cargo test --test config_loading`
 Expected: PASS，2 个配置测试通过
 
-- [ ] **Step 6: 提交配置模块**
+- [x] **Step 6: 提交配置模块**
 
 ```bash
 git add src/config.rs src/lib.rs src/main.rs tests/config_loading.rs
@@ -297,7 +297,7 @@ git commit -m "feat: add json config loading"
 - Test: `tests/user_rules.rs`
 - Test: `tests/autoproxy_rules.rs`
 
-- [ ] **Step 1: 写用户规则解析失败测试**
+- [x] **Step 1: 写用户规则解析失败测试**
 
 ```rust
 use autoproxy2::rules::user::parse_user_rules;
@@ -312,12 +312,12 @@ fn parses_user_rules_and_ignores_comments() {
 }
 ```
 
-- [ ] **Step 2: 跑用户规则单测确认失败**
+- [x] **Step 2: 跑用户规则单测确认失败**
 
 Run: `cargo test --test user_rules parses_user_rules_and_ignores_comments -- --exact`
 Expected: FAIL，提示 `parse_user_rules` 未定义
 
-- [ ] **Step 3: 写用户规则最小实现**
+- [x] **Step 3: 写用户规则最小实现**
 
 ```rust
 /// 用户规则条目。
@@ -337,7 +337,7 @@ pub fn parse_user_rules(input: &str) -> Result<Vec<UserRule>, crate::error::AppE
 }
 ```
 
-- [ ] **Step 4: 写 AutoProxy 解析失败测试**
+- [x] **Step 4: 写 AutoProxy 解析失败测试**
 
 ```rust
 use autoproxy2::rules::autoproxy::parse_autoproxy_base64;
@@ -353,12 +353,12 @@ fn parses_base64_encoded_autoproxy_rules() {
 }
 ```
 
-- [ ] **Step 5: 跑 AutoProxy 单测确认失败**
+- [x] **Step 5: 跑 AutoProxy 单测确认失败**
 
 Run: `cargo test --test autoproxy_rules parses_base64_encoded_autoproxy_rules -- --exact`
 Expected: FAIL，提示 `parse_autoproxy_base64` 未定义
 
-- [ ] **Step 6: 写 AutoProxy 最小实现**
+- [x] **Step 6: 写 AutoProxy 最小实现**
 
 ```rust
 use base64::Engine;
@@ -388,12 +388,12 @@ pub fn parse_autoproxy_base64(input: &str) -> Result<Vec<PresetRule>, crate::err
 }
 ```
 
-- [ ] **Step 7: 跑规则解析测试**
+- [x] **Step 7: 跑规则解析测试**
 
 Run: `cargo test --test user_rules --test autoproxy_rules`
 Expected: PASS，用户规则和 AutoProxy 解析测试通过
 
-- [ ] **Step 8: 提交规则解析模块**
+- [x] **Step 8: 提交规则解析模块**
 
 ```bash
 git add src/rules src/lib.rs tests/user_rules.rs tests/autoproxy_rules.rs
@@ -411,7 +411,7 @@ git commit -m "feat: add rule parsers"
 - Test: `tests/rule_matcher.rs`
 - Test: `tests/proxy_decision.rs`
 
-- [ ] **Step 1: 写规则匹配失败测试**
+- [x] **Step 1: 写规则匹配失败测试**
 
 ```rust
 use autoproxy2::rules::matcher::RuleMatcher;
@@ -425,12 +425,12 @@ fn wildcard_rule_matches_subdomain() {
 }
 ```
 
-- [ ] **Step 2: 跑匹配测试确认失败**
+- [x] **Step 2: 跑匹配测试确认失败**
 
 Run: `cargo test --test rule_matcher wildcard_rule_matches_subdomain -- --exact`
 Expected: FAIL，提示 `RuleMatcher` 未定义
 
-- [ ] **Step 3: 写匹配器最小实现**
+- [x] **Step 3: 写匹配器最小实现**
 
 ```rust
 /// 域名规则匹配器。
@@ -458,7 +458,7 @@ impl RuleMatcher {
 }
 ```
 
-- [ ] **Step 4: 写代理决策失败测试**
+- [x] **Step 4: 写代理决策失败测试**
 
 ```rust
 use autoproxy2::proxy::decision::{ProxyDecision, decide_route};
@@ -479,12 +479,12 @@ fn unmatched_host_goes_direct() {
 }
 ```
 
-- [ ] **Step 5: 跑决策测试确认失败**
+- [x] **Step 5: 跑决策测试确认失败**
 
 Run: `cargo test --test proxy_decision`
 Expected: FAIL，提示 `ProxyDecision` 或 `decide_route` 未定义
 
-- [ ] **Step 6: 写决策与状态实现**
+- [x] **Step 6: 写决策与状态实现**
 
 ```rust
 /// 请求转发决策。
@@ -517,12 +517,12 @@ pub struct RuleSnapshot {
 }
 ```
 
-- [ ] **Step 7: 跑匹配与决策测试**
+- [x] **Step 7: 跑匹配与决策测试**
 
 Run: `cargo test --test rule_matcher --test proxy_decision`
 Expected: PASS，规则匹配与代理决策测试通过
 
-- [ ] **Step 8: 提交匹配与决策模块**
+- [x] **Step 8: 提交匹配与决策模块**
 
 ```bash
 git add src/rules/matcher.rs src/state.rs src/proxy/mod.rs src/proxy/decision.rs src/lib.rs tests/rule_matcher.rs tests/proxy_decision.rs
@@ -538,7 +538,7 @@ git commit -m "feat: add rule matcher and routing decisions"
 - Modify: `src/main.rs`
 - Test: `tests/proxy_server.rs`
 
-- [ ] **Step 1: 写 HTTP 代理集成失败测试**
+- [x] **Step 1: 写 HTTP 代理集成失败测试**
 
 ```rust
 use autoproxy2::proxy::http::forward_http_request;
@@ -560,12 +560,12 @@ async fn unmatched_http_request_uses_direct_route() {
 }
 ```
 
-- [ ] **Step 2: 跑 HTTP 代理测试确认失败**
+- [x] **Step 2: 跑 HTTP 代理测试确认失败**
 
 Run: `cargo test --test proxy_server matched_http_request_uses_upstream_route -- --exact`
 Expected: FAIL，提示 `forward_http_request` 未定义
 
-- [ ] **Step 3: 写最小 HTTP 转发实现**
+- [x] **Step 3: 写最小 HTTP 转发实现**
 
 ```rust
 use crate::error::AppError;
@@ -578,7 +578,7 @@ pub async fn forward_http_request(host: &str, matcher: &RuleMatcher) -> Result<P
 }
 ```
 
-- [ ] **Step 4: 写 CONNECT 集成失败测试**
+- [x] **Step 4: 写 CONNECT 集成失败测试**
 
 ```rust
 use autoproxy2::proxy::connect::forward_connect_tunnel;
@@ -595,12 +595,12 @@ async fn matched_connect_request_uses_upstream_route() {
 }
 ```
 
-- [ ] **Step 5: 跑 CONNECT 测试确认失败**
+- [x] **Step 5: 跑 CONNECT 测试确认失败**
 
 Run: `cargo test --test proxy_server matched_connect_request_uses_upstream_route -- --exact`
 Expected: FAIL，提示 `forward_connect_tunnel` 未定义
 
-- [ ] **Step 6: 写最小 CONNECT 隧道路由实现**
+- [x] **Step 6: 写最小 CONNECT 隧道路由实现**
 
 ```rust
 use crate::error::AppError;
@@ -614,7 +614,7 @@ pub async fn forward_connect_tunnel(authority: &str, matcher: &RuleMatcher) -> R
 }
 ```
 
-- [ ] **Step 7: 在 `main.rs` 中接入真实子命令骨架**
+- [x] **Step 7: 在 `main.rs` 中接入真实子命令骨架**
 
 ```rust
 use clap::{Parser, Subcommand};
@@ -635,12 +635,12 @@ enum Command {
 }
 ```
 
-- [ ] **Step 8: 跑代理服务测试**
+- [x] **Step 8: 跑代理服务测试**
 
 Run: `cargo test --test proxy_server`
 Expected: PASS，HTTP 与 CONNECT 路由测试通过
 
-- [ ] **Step 9: 提交代理服务骨架**
+- [x] **Step 9: 提交代理服务骨架**
 
 ```bash
 git add src/proxy/http.rs src/proxy/connect.rs src/proxy/mod.rs src/main.rs tests/proxy_server.rs
@@ -658,7 +658,7 @@ git commit -m "feat: add proxy service routing skeleton"
 - Modify: `src/lib.rs`
 - Test: `tests/management.rs`
 
-- [ ] **Step 1: 写管理命令失败测试**
+- [x] **Step 1: 写管理命令失败测试**
 
 ```rust
 use autoproxy2::management::{ControlCommand, parse_command};
@@ -676,12 +676,12 @@ fn parses_refresh_preset_rules_command() {
 }
 ```
 
-- [ ] **Step 2: 跑管理测试确认失败**
+- [x] **Step 2: 跑管理测试确认失败**
 
 Run: `cargo test --test management parses_reload_user_rules_command -- --exact`
 Expected: FAIL，提示 `ControlCommand` 或 `parse_command` 未定义
 
-- [ ] **Step 3: 写最小管理命令解析实现**
+- [x] **Step 3: 写最小管理命令解析实现**
 
 ```rust
 /// 本地控制命令。
@@ -703,7 +703,7 @@ pub fn parse_command(input: &str) -> Result<ControlCommand, crate::error::AppErr
 }
 ```
 
-- [ ] **Step 4: 写规则合并失败测试**
+- [x] **Step 4: 写规则合并失败测试**
 
 ```rust
 use autoproxy2::updater::merge_rule_sources;
@@ -715,12 +715,12 @@ fn merges_user_and_preset_rules_into_union() {
 }
 ```
 
-- [ ] **Step 5: 跑规则合并测试确认失败**
+- [x] **Step 5: 跑规则合并测试确认失败**
 
 Run: `cargo test --test management merges_user_and_preset_rules_into_union -- --exact`
 Expected: FAIL，提示 `merge_rule_sources` 未定义
 
-- [ ] **Step 6: 写规则合并与 CLI 子命令实现**
+- [x] **Step 6: 写规则合并与 CLI 子命令实现**
 
 ```rust
 /// 合并用户规则与预设规则，保持并集语义。
@@ -745,7 +745,7 @@ enum Command {
 }
 ```
 
-- [ ] **Step 7: 在代理模块中接入上游/直连分流占位**
+- [x] **Step 7: 在代理模块中接入上游/直连分流占位**
 
 ```rust
 pub async fn forward_http_request(host: &str, matcher: &RuleMatcher) -> Result<ProxyDecision, AppError> {
@@ -768,7 +768,7 @@ pub async fn forward_connect_tunnel(authority: &str, matcher: &RuleMatcher) -> R
 }
 ```
 
-- [ ] **Step 8: 跑管理与代理服务测试**
+- [x] **Step 8: 跑管理与代理服务测试**
 
 Run: `cargo test --test management --test proxy_server`
 Expected: PASS，管理命令与代理服务路由测试通过
@@ -789,7 +789,7 @@ git commit -m "feat: add upstream routing and management skeleton"
 - Modify: `src/state.rs`
 - Test: `tests/proxy_runtime.rs`
 
-- [ ] **Step 1: 写运行时代理失败测试**
+- [x] **Step 1: 写运行时代理失败测试**
 
 ```rust
 use autoproxy2::proxy::http::ProxyRuntime;
@@ -810,12 +810,12 @@ async fn runtime_returns_upstream_for_matched_host() {
 }
 ```
 
-- [ ] **Step 2: 跑运行时代理测试确认失败**
+- [x] **Step 2: 跑运行时代理测试确认失败**
 
 Run: `cargo test --test proxy_runtime runtime_returns_upstream_for_matched_host -- --exact`
 Expected: FAIL，提示 `ProxyRuntime` 或 `resolve_http_host` 未定义
 
-- [ ] **Step 3: 写最小运行时类型与监听入口**
+- [x] **Step 3: 写最小运行时类型与监听入口**
 
 ```rust
 use http::Uri;
@@ -844,7 +844,7 @@ impl ProxyRuntime {
 }
 ```
 
-- [ ] **Step 4: 写 CONNECT 运行时失败测试**
+- [x] **Step 4: 写 CONNECT 运行时失败测试**
 
 ```rust
 use autoproxy2::proxy::http::ProxyRuntime;
@@ -858,12 +858,12 @@ async fn runtime_extracts_connect_host_before_deciding() {
 }
 ```
 
-- [ ] **Step 5: 跑 CONNECT 运行时测试确认失败**
+- [x] **Step 5: 跑 CONNECT 运行时测试确认失败**
 
 Run: `cargo test --test proxy_runtime runtime_extracts_connect_host_before_deciding -- --exact`
 Expected: FAIL，提示 `resolve_connect_host` 未定义
 
-- [ ] **Step 6: 写最小 CONNECT 运行时实现**
+- [x] **Step 6: 写最小 CONNECT 运行时实现**
 
 ```rust
 impl ProxyRuntime {
@@ -875,7 +875,7 @@ impl ProxyRuntime {
 }
 ```
 
-- [ ] **Step 7: 在 `main.rs` 中补上服务启动骨架**
+- [x] **Step 7: 在 `main.rs` 中补上服务启动骨架**
 
 ```rust
 async fn serve() -> anyhow::Result<()> {
@@ -886,7 +886,7 @@ async fn serve() -> anyhow::Result<()> {
 }
 ```
 
-- [ ] **Step 8: 跑运行时测试**
+- [x] **Step 8: 跑运行时测试**
 
 Run: `cargo test --test proxy_runtime`
 Expected: PASS，运行时直连与上游分流测试通过
@@ -906,7 +906,7 @@ git commit -m "feat: add proxy runtime skeleton"
 - Create: `docs/workflows/deployment.md`
 - Create: `docs/workflows/business-flow.md`
 
-- [ ] **Step 1: 写架构文档**
+- [x] **Step 1: 写架构文档**
 
 ```markdown
 # 代理服务架构
@@ -926,7 +926,7 @@ git commit -m "feat: add proxy runtime skeleton"
 5. 后台刷新成功后原子替换快照
 ```
 
-- [ ] **Step 2: 写开发文档**
+- [x] **Step 2: 写开发文档**
 
 ```markdown
 # 开发指南
@@ -945,7 +945,7 @@ git commit -m "feat: add proxy runtime skeleton"
 - `cargo test --test config_loading config_loads_valid_json -- --exact`
 ```
 
-- [ ] **Step 3: 写部署文档**
+- [x] **Step 3: 写部署文档**
 
 ```markdown
 # 部署流程
@@ -958,7 +958,7 @@ git commit -m "feat: add proxy runtime skeleton"
 6. 用 `./autoproxy2 status` 检查状态
 ```
 
-- [ ] **Step 4: 写业务流程文档**
+- [x] **Step 4: 写业务流程文档**
 
 ```markdown
 # 业务流程
@@ -976,7 +976,7 @@ git commit -m "feat: add proxy runtime skeleton"
 4. 管理命令可触发手动重载或刷新
 ```
 
-- [ ] **Step 5: 运行测试与格式检查**
+- [x] **Step 5: 运行测试与格式检查**
 
 Run: `cargo test && cargo fmt --all -- --check`
 Expected: PASS，测试与格式检查通过
@@ -999,22 +999,22 @@ git commit -m "docs: add project architecture and workflow guides"
 - Test: `docs/workflows/deployment.md`
 - Test: `docs/workflows/business-flow.md`
 
-- [ ] **Step 1: 运行全量测试**
+- [x] **Step 1: 运行全量测试**
 
 Run: `cargo test`
 Expected: PASS，全部测试通过
 
-- [ ] **Step 2: 运行 lint**
+- [x] **Step 2: 运行 lint**
 
 Run: `cargo clippy --all-targets --all-features -- -D warnings`
 Expected: PASS，无 warnings
 
-- [ ] **Step 3: 运行格式检查**
+- [x] **Step 3: 运行格式检查**
 
 Run: `cargo fmt --all -- --check`
 Expected: PASS，无格式差异
 
-- [ ] **Step 4: 检查工作区状态**
+- [x] **Step 4: 检查工作区状态**
 
 Run: `git --no-pager status --short`
 Expected: 仅显示本次计划内文件，或为空

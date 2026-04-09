@@ -7,5 +7,9 @@ fn parses_base64_encoded_autoproxy_rules() {
     let encoded = base64::engine::general_purpose::STANDARD.encode(raw);
     let rules = parse_autoproxy_base64(&encoded).expect("autoproxy should parse");
     assert!(rules.iter().any(|rule| rule.pattern == "example.com"));
-    assert!(!rules.iter().any(|rule| rule.pattern == "direct.example.com"));
+    assert!(
+        !rules
+            .iter()
+            .any(|rule| rule.pattern == "direct.example.com")
+    );
 }

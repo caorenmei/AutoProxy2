@@ -9,6 +9,20 @@ pub enum ProxyDecision {
     Upstream,
 }
 
+impl ProxyDecision {
+    /// 返回决策的稳定字符串表示。
+    ///
+    /// # 返回
+    /// - `Direct` 返回 `"direct"`。
+    /// - `Upstream` 返回 `"upstream"`。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Direct => "direct",
+            Self::Upstream => "upstream",
+        }
+    }
+}
+
 /// 根据主机名与规则匹配器做分流决策。
 ///
 /// # 参数

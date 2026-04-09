@@ -10,3 +10,20 @@ pub struct RuleSnapshot {
     /// 当前规则匹配器。
     pub matcher: Arc<RuleMatcher>,
 }
+
+impl RuleSnapshot {
+    /// 创建新的规则快照。
+    ///
+    /// # 参数
+    /// - `version`: 快照版本号。
+    /// - `matcher`: 要共享的规则匹配器。
+    ///
+    /// # 返回
+    /// - 返回持有共享匹配器的规则快照。
+    pub fn new(version: u64, matcher: RuleMatcher) -> Self {
+        Self {
+            version,
+            matcher: Arc::new(matcher),
+        }
+    }
+}
