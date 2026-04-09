@@ -1,3 +1,4 @@
+use http::uri::Authority;
 use serde::Deserialize;
 
 use crate::error::AppError;
@@ -69,28 +70,32 @@ pub struct UserRulesConfig {
 }
 
 fn validate_host_port(field: &str, value: &str) -> Result<(), AppError> {
-    let mut parts = value.split(':');
-    let host = parts.next().ok_or_else(|| invalid_host_port_format(field))?;
-    let port = parts.next().ok_or_else(|| invalid_host_port_format(field))?;
+    let authority = value
+        .parse::<Authority>()
+        .map_err(|_| invalid_host_port_host(field))?;
+    let port = authority
+        .port_u16()
+        .ok_or_else(|| invalid_host_port_format(field))?;
 
-    if parts.next().is_some() || host.is_empty() || port.is_empty() {
+    if authority.host().is_empty() {
         return Err(invalid_host_port_format(field));
     }
 
-    if host.contains(char::is_whitespace) || host.contains('/') {
-        return Err(AppError::InvalidInput(format!(
-            "{field} host contains invalid characters"
-        )));
+    if authority.as_str() != format!("{}:{port}", authority.host()) {
+        return Err(invalid_host_port_host(field));
     }
-
-    port.parse::<u16>()
-        .map_err(|_| AppError::InvalidInput(format!("{field} port must be a valid u16")))?;
 
     Ok(())
 }
 
 fn invalid_host_port_format(field: &str) -> AppError {
     AppError::InvalidInput(format!("{field} must use {{host}}:{{port}} format"))
+}
+
+fn invalid_host_port_host(field: &str) -> AppError {
+    AppError::InvalidInput(format!(
+        "{field} host must be a valid authority host in {{host}}:{{port}} format"
+    ))
 }
 
 fn validate_upstream_url(value: &str) -> Result<(), AppError> {

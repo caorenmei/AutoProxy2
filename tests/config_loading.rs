@@ -169,3 +169,29 @@ fn config_rejects_management_address_with_whitespace_in_host() {
             if message.contains("management") && message.contains("host")
     ));
 }
+
+#[test]
+fn config_rejects_addresses_with_invalid_authority_characters() {
+    for (field, value) in [
+        ("listen", "foo?bar:8080"),
+        ("listen", "user@host:8080"),
+        ("management", "host#frag:9090"),
+    ] {
+        let mut json = serde_json::json!({
+            "listen": "127.0.0.1:8080",
+            "user_rules": {
+                "path": "rules/user.txt"
+            }
+        });
+
+        json[field] = serde_json::Value::String(value.to_string());
+
+        let error =
+            AppConfig::from_json_str(&json.to_string()).expect_err("config should reject host");
+        assert!(matches!(
+            error,
+            AppError::InvalidInput(message)
+                if message.contains(field) && message.contains("host")
+        ));
+    }
+}
