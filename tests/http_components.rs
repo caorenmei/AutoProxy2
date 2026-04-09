@@ -7,6 +7,8 @@ use anyhow::Context;
 use autoproxy2::http::server::HttpServer;
 use tempfile::tempdir;
 use tokio::time::sleep;
+#[cfg(unix)]
+use std::os::unix::fs::symlink;
 
 #[tokio::test]
 async fn http_server_serves_hello_and_files() -> anyhow::Result<()> {
@@ -74,6 +76,32 @@ async fn http_server_rejects_file_root() {
         message.contains("HTTP 根目录不是目录"),
         "错误信息应说明 root 不是目录，实际为: {message}"
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn http_server_rejects_symlink_escaping_root() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    let outside = tempdir()?;
+    let outside_file = outside.path().join("secret.txt");
+    let link_path = root.path().join("secret.txt");
+    fs::write(&outside_file, "outside root\n")?;
+    symlink(&outside_file, &link_path)?;
+
+    let server = HttpServer::spawn("127.0.0.1:0", root.path()).await?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_millis(200))
+        .build()?;
+
+    let response = client
+        .get(server.url("/secret.txt"))
+        .send()
+        .await
+        .context("符号链接逃逸请求应返回响应")?;
+    assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+
+    Ok(())
 }
 
 struct ChildGuard {
@@ -160,17 +188,30 @@ async fn http_server_binary_rejects_invalid_root_before_listening() -> anyhow::R
     let mut stdout = BufReader::new(child.stdout()?);
     let mut addr = String::new();
     stdout.read_line(&mut addr)?;
-    sleep(Duration::from_millis(100)).await;
 
     assert!(addr.trim().is_empty(), "无效 root 时不应打印监听地址");
-    let status = child
-        .child
-        .try_wait()
-        .context("读取 http_server 退出状态失败")?
-        .expect("无效 root 时进程应立即退出");
+    let status = wait_for_child_exit(&mut child, Duration::from_secs(2)).await?;
     assert!(!status.success(), "无效 root 应导致 http_server 非零退出");
 
     Ok(())
+}
+
+async fn wait_for_child_exit(
+    child: &mut ChildGuard,
+    timeout: Duration,
+) -> anyhow::Result<std::process::ExitStatus> {
+    for _ in 0..(timeout.as_millis() / 25).max(1) {
+        if let Some(status) = child
+            .child
+            .try_wait()
+            .context("读取 http_server 退出状态失败")?
+        {
+            return Ok(status);
+        }
+        sleep(Duration::from_millis(25)).await;
+    }
+
+    anyhow::bail!("等待 http_server 退出超时: {timeout:?}")
 }
 
 async fn wait_for_success(

@@ -49,12 +49,11 @@ impl HttpServer {
     /// - 本方法不会抛出异常；所有失败都通过 `Result` 返回。
     pub async fn spawn(listen: &str, root: impl AsRef<Path>) -> anyhow::Result<Self> {
         let root = root.as_ref();
-        validate_root(root).await?;
+        let root = Arc::new(validate_root(root).await?);
         let listener = TcpListener::bind(listen)
             .await
             .with_context(|| format!("绑定 HTTP 监听地址失败: {listen}"))?;
         let local_addr = listener.local_addr().context("读取 HTTP 本地监听地址失败")?;
-        let root = Arc::new(root.to_path_buf());
         let task = tokio::spawn(async move {
             loop {
                 let (stream, _) = match listener.accept().await {
@@ -119,9 +118,11 @@ impl Drop for HttpServer {
     }
 }
 
-async fn validate_root(root: &Path) -> anyhow::Result<()> {
+async fn validate_root(root: &Path) -> anyhow::Result<PathBuf> {
     match tokio::fs::metadata(root).await {
-        Ok(metadata) if metadata.is_dir() => Ok(()),
+        Ok(metadata) if metadata.is_dir() => tokio::fs::canonicalize(root)
+            .await
+            .with_context(|| format!("规范化 HTTP 根目录失败: {}", root.display())),
         Ok(_) => bail!("HTTP 根目录不是目录: {}", root.display()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             bail!("HTTP 根目录不存在: {}", root.display())
@@ -163,7 +164,14 @@ async fn read_static_file(root: &Path, request_path: &str) -> std::io::Result<Op
         return Ok(None);
     };
 
-    match tokio::fs::read(path).await {
+    let canonical = match tokio::fs::canonicalize(&path).await {
+        Ok(canonical) if canonical.starts_with(root) => canonical,
+        Ok(_) => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+
+    match tokio::fs::read(canonical).await {
         Ok(content) => Ok(Some(content)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
