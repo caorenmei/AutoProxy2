@@ -36,13 +36,8 @@ impl AppConfig {
             validate_host_port("management", management)?;
         }
 
-        if let Some(upstream) = &config.upstream
-            && !upstream.starts_with("http://")
-            && !upstream.starts_with("https://")
-        {
-            return Err(AppError::InvalidInput(
-                "upstream url must use http/https".into(),
-            ));
+        if let Some(upstream) = &config.upstream {
+            validate_upstream_url(upstream)?;
         }
 
         Ok(config)
@@ -96,4 +91,34 @@ fn validate_host_port(field: &str, value: &str) -> Result<(), AppError> {
 
 fn invalid_host_port_format(field: &str) -> AppError {
     AppError::InvalidInput(format!("{field} must use {{host}}:{{port}} format"))
+}
+
+fn validate_upstream_url(value: &str) -> Result<(), AppError> {
+    let parsed = reqwest::Url::parse(value).map_err(|_| {
+        AppError::InvalidInput("upstream url must be a valid http/https URL with host".into())
+    })?;
+
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(AppError::InvalidInput(
+            "upstream url must use http/https".into(),
+        ));
+    }
+
+    if parsed.host_str().is_none() {
+        return Err(AppError::InvalidInput(
+            "upstream url must include host".into(),
+        ));
+    }
+
+    let authority = value
+        .split_once("://")
+        .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or_default())
+        .unwrap_or_default();
+    if authority.is_empty() {
+        return Err(AppError::InvalidInput(
+            "upstream url must include host".into(),
+        ));
+    }
+
+    Ok(())
 }

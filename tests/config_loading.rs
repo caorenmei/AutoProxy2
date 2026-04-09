@@ -48,6 +48,42 @@ fn config_rejects_non_http_upstream_url() {
 }
 
 #[test]
+fn config_rejects_upstream_url_without_host() {
+    let json = r#"{
+        "listen": "127.0.0.1:8080",
+        "upstream": "http://",
+        "user_rules": {
+            "path": "rules/user.txt"
+        }
+    }"#;
+
+    let error = AppConfig::from_json_str(json).expect_err("config should fail");
+    assert!(matches!(
+        error,
+        AppError::InvalidInput(message)
+            if message.contains("upstream") && message.contains("host")
+    ));
+}
+
+#[test]
+fn config_rejects_upstream_url_with_scheme_but_missing_host() {
+    let json = r#"{
+        "listen": "127.0.0.1:8080",
+        "upstream": "https:///path",
+        "user_rules": {
+            "path": "rules/user.txt"
+        }
+    }"#;
+
+    let error = AppConfig::from_json_str(json).expect_err("config should fail");
+    assert!(matches!(
+        error,
+        AppError::InvalidInput(message)
+            if message.contains("upstream") && message.contains("host")
+    ));
+}
+
+#[test]
 fn config_loads_string_addresses_and_optional_sections() {
     let json = r#"{
         "listen": "127.0.0.1:8080",
