@@ -1,7 +1,7 @@
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::{
-    OnceLock,
+    Arc, OnceLock,
     atomic::{AtomicUsize, Ordering},
 };
 use std::time::Duration;
@@ -156,6 +156,45 @@ async fn proxy_returns_bad_gateway_after_origin_timeout() -> anyhow::Result<()> 
     .context("代理请求不应无限挂起")??;
     assert_eq!(response.status(), reqwest::StatusCode::BAD_GATEWAY);
     assert!(response.text().await?.contains("转发 HTTP 请求失败"));
+
+    shutdown_child(&mut proxy).await?;
+    let _ = proxy_stderr.await?;
+    std::fs::remove_dir_all(&root)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn proxy_reuses_origin_connection_across_requests() -> anyhow::Result<()> {
+    let root = create_test_root("proxy-keepalive");
+    let proxy_root = root.join("proxy");
+    std::fs::create_dir_all(proxy_root.join("rules"))?;
+    std::fs::write(proxy_root.join("rules/user.txt"), "")?;
+    std::fs::write(
+        proxy_root.join("config.json"),
+        "{\n  \"listen\": \"127.0.0.1:0\",\n  \"user_rules\": {\n    \"path\": \"rules/user.txt\"\n  }\n}\n",
+    )?;
+
+    let origin_server = KeepAliveOriginServer::spawn().await?;
+    let (mut proxy, proxy_addr, proxy_stderr) = spawn_autoproxy(&proxy_root).await?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .proxy(reqwest::Proxy::http(format!("http://{proxy_addr}"))?)
+        .timeout(Duration::from_secs(2))
+        .build()?;
+
+    let first = client.get(origin_server.url()).send().await?;
+    assert_eq!(first.status(), reqwest::StatusCode::OK);
+    assert_eq!(first.text().await?, "keepalive origin\n");
+
+    let second = client.get(origin_server.url()).send().await?;
+    assert_eq!(second.status(), reqwest::StatusCode::OK);
+    assert_eq!(second.text().await?, "keepalive origin\n");
+
+    assert_eq!(
+        origin_server.accept_count(),
+        1,
+        "代理应复用到源站的连接，而不是为每个请求新建连接"
+    );
 
     shutdown_child(&mut proxy).await?;
     let _ = proxy_stderr.await?;
@@ -396,4 +435,68 @@ impl Drop for StallServer {
     fn drop(&mut self) {
         self.task.abort();
     }
+}
+
+struct KeepAliveOriginServer {
+    local_addr: std::net::SocketAddr,
+    accept_count: Arc<AtomicUsize>,
+    task: JoinHandle<std::io::Result<()>>,
+}
+
+impl KeepAliveOriginServer {
+    async fn spawn() -> anyhow::Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let local_addr = listener.local_addr()?;
+        let accept_count = Arc::new(AtomicUsize::new(0));
+        let accept_count_in_task = Arc::clone(&accept_count);
+        let task = tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await?;
+                accept_count_in_task.fetch_add(1, Ordering::SeqCst);
+                let io = TokioIo::new(stream);
+                tokio::spawn(async move {
+                    let service = service_fn(|request| async move {
+                        handle_keepalive_origin_request(request).await
+                    });
+                    let builder = AutoBuilder::new(TokioExecutor::new());
+                    let _ = builder.serve_connection(io, service).await;
+                });
+            }
+        });
+        Ok(Self {
+            local_addr,
+            accept_count,
+            task,
+        })
+    }
+
+    fn url(&self) -> String {
+        format!("http://{}/payload", self.local_addr)
+    }
+
+    fn accept_count(&self) -> usize {
+        self.accept_count.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for KeepAliveOriginServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+async fn handle_keepalive_origin_request(
+    request: Request<Incoming>,
+) -> Result<Response<Full<Bytes>>, Infallible> {
+    let response = match (request.method(), request.uri().path()) {
+        (&Method::GET, "/payload") => Response::builder()
+            .status(StatusCode::OK)
+            .body(Full::new(Bytes::from_static(b"keepalive origin\n")))
+            .expect("keepalive 响应构建应成功"),
+        _ => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Full::new(Bytes::from_static(b"not found")))
+            .expect("404 响应构建应成功"),
+    };
+    Ok(response)
 }

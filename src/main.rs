@@ -166,6 +166,11 @@ impl ProxyServer {
         upstream: Option<Uri>,
         shared_rules: Arc<RwLock<RuleState>>,
     ) -> anyhow::Result<Self> {
+        let empty_matcher = RuleMatcher::from_patterns(Vec::new());
+        let shared_runtime = Arc::new(match upstream.clone() {
+            Some(upstream) => ProxyRuntime::new(upstream, empty_matcher.clone()),
+            None => ProxyRuntime::without_upstream(empty_matcher),
+        });
         let listener = TcpListener::bind(listen)
             .await
             .with_context(|| format!("绑定代理监听地址失败: {listen}"))?;
@@ -179,13 +184,13 @@ impl ProxyServer {
                 };
                 let io = TokioIo::new(stream);
                 let shared_rules = Arc::clone(&shared_rules);
-                let upstream = upstream.clone();
+                let shared_runtime = Arc::clone(&shared_runtime);
 
                 tokio::spawn(async move {
                     let service = service_fn(move |request| {
                         let shared_rules = Arc::clone(&shared_rules);
-                        let upstream = upstream.clone();
-                        async move { handle_proxy_request(request, upstream, shared_rules).await }
+                        let shared_runtime = Arc::clone(&shared_runtime);
+                        async move { handle_proxy_request(request, shared_runtime, shared_rules).await }
                     });
                     let builder = AutoBuilder::new(TokioExecutor::new());
                     let _ = builder.serve_connection(io, service).await;
@@ -209,7 +214,7 @@ impl Drop for ProxyServer {
 
 async fn handle_proxy_request(
     request: Request<Incoming>,
-    upstream: Option<Uri>,
+    shared_runtime: Arc<ProxyRuntime>,
     shared_rules: Arc<RwLock<RuleState>>,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
     if request.method() == Method::CONNECT {
@@ -220,10 +225,7 @@ async fn handle_proxy_request(
     }
 
     let matcher = shared_rules.read().await.matcher.clone();
-    let runtime = match upstream {
-        Some(upstream) => ProxyRuntime::new(upstream, matcher),
-        None => ProxyRuntime::without_upstream(matcher),
-    };
+    let runtime = shared_runtime.with_matcher(matcher);
 
     match runtime.proxy_request(request).await {
         Ok(response) => Ok(response),

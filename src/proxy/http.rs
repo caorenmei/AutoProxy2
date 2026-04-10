@@ -54,6 +54,25 @@ impl ProxyRuntime {
         }
     }
 
+    /// 基于当前运行时复用既有转发客户端，并替换为新的规则匹配器。
+    ///
+    /// # 参数
+    /// - `matcher`: 本次请求应使用的最新规则匹配器。
+    ///
+    /// # 返回
+    /// - 返回共享原有直连/上游 `reqwest::Client` 连接池的新运行时实例。
+    ///
+    /// # 异常
+    /// - 本方法不会抛出异常；客户端复用通过克隆 `reqwest::Client` 完成。
+    pub fn with_matcher(&self, matcher: RuleMatcher) -> Self {
+        Self {
+            upstream: self.upstream.clone(),
+            matcher,
+            direct_client: self.direct_client.clone(),
+            upstream_client: self.upstream_client.clone(),
+        }
+    }
+
     /// 解析 HTTP 主机对应的路由决策。
     ///
     /// # 参数
