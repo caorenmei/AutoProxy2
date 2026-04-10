@@ -955,7 +955,7 @@ git commit -m "feat: add proxy runtime skeleton"
 3. 下发 `config.json`
 4. 下发 `rules/user.txt`
 5. 启动 `./autoproxy2 serve`
-6. 用 `./autoproxy2 status` 确认输出本地提示文本 `status requested`
+6. 用 `./autoproxy2 status` 检查状态
 ```
 
 - [x] **Step 4: 写业务流程文档**
