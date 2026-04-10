@@ -127,22 +127,12 @@ async fn serve() -> anyhow::Result<()> {
             move || {
                 let config = Arc::clone(&config_for_reload);
                 let rules = Arc::clone(&rules_for_reload);
-                tokio::spawn(async move {
-                    if let Err(error) = reload_user_rules(config.as_ref(), &rules).await {
-                        eprintln!("reload user rules failed: {error:#}");
-                    }
-                });
-                Ok(())
+                async move { reload_user_rules(config.as_ref(), &rules).await }
             },
             move || {
                 let config = Arc::clone(&config_for_refresh);
                 let rules = Arc::clone(&rules_for_refresh);
-                tokio::spawn(async move {
-                    if let Err(error) = refresh_preset_rules(config.as_ref(), &rules).await {
-                        eprintln!("refresh preset rules failed: {error:#}");
-                    }
-                });
-                Ok(())
+                async move { refresh_preset_rules(config.as_ref(), &rules).await }
             },
         )
         .await?;

@@ -1,5 +1,7 @@
 use std::convert::Infallible;
+use std::future::Future;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -16,7 +18,8 @@ use tokio::task::JoinHandle;
 use crate::http::client::HttpClient;
 
 type ResponseBody = Full<Bytes>;
-type Callback = Arc<dyn Fn() -> anyhow::Result<()> + Send + Sync>;
+type CallbackFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
+type Callback = Arc<dyn Fn() -> CallbackFuture + Send + Sync>;
 
 /// 本地控制命令。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,14 +65,16 @@ impl ManagementServer {
     ///
     /// # 异常
     /// - 本方法不会抛出异常；所有失败都通过 `Result` 返回。
-    pub async fn spawn<Reload, Refresh>(
+    pub async fn spawn<Reload, ReloadFuture, Refresh, RefreshFuture>(
         listen: &str,
         on_reload: Reload,
         on_refresh: Refresh,
     ) -> anyhow::Result<Self>
     where
-        Reload: Fn() -> anyhow::Result<()> + Send + Sync + 'static,
-        Refresh: Fn() -> anyhow::Result<()> + Send + Sync + 'static,
+        Reload: Fn() -> ReloadFuture + Send + Sync + 'static,
+        ReloadFuture: Future<Output = anyhow::Result<()>> + Send + 'static,
+        Refresh: Fn() -> RefreshFuture + Send + Sync + 'static,
+        RefreshFuture: Future<Output = anyhow::Result<()>> + Send + 'static,
     {
         let listener = TcpListener::bind(listen)
             .await
@@ -78,8 +83,8 @@ impl ManagementServer {
             .local_addr()
             .context("读取管理服务本地监听地址失败")?;
         let callbacks = Arc::new(Callbacks {
-            on_reload: Arc::new(on_reload),
-            on_refresh: Arc::new(on_refresh),
+            on_reload: Arc::new(move || Box::pin(on_reload())),
+            on_refresh: Arc::new(move || Box::pin(on_refresh())),
         });
         let task = tokio::spawn(async move {
             loop {
@@ -209,8 +214,8 @@ async fn handle_request(
 ) -> Result<Response<ResponseBody>, Infallible> {
     let response = match (request.method(), request.uri().path()) {
         (&Method::GET, "/") => text_response(StatusCode::OK, "hello, world"),
-        (&Method::POST, "/reload_user") => callback_response(&callbacks.on_reload),
-        (&Method::POST, "/refresh_preset") => callback_response(&callbacks.on_refresh),
+        (&Method::POST, "/reload_user") => callback_response(&callbacks.on_reload).await,
+        (&Method::POST, "/refresh_preset") => callback_response(&callbacks.on_refresh).await,
         (&Method::GET, "/reload_user")
         | (&Method::GET, "/refresh_preset")
         | (&Method::POST, "/") => {
@@ -222,8 +227,8 @@ async fn handle_request(
     Ok(response)
 }
 
-fn callback_response(callback: &Callback) -> Response<ResponseBody> {
-    match callback() {
+async fn callback_response(callback: &Callback) -> Response<ResponseBody> {
+    match callback().await {
         Ok(()) => text_response(StatusCode::OK, "ok"),
         Err(error) => text_response(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
     }

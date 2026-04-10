@@ -24,14 +24,14 @@ async fn management_server_triggers_reload_and_refresh() -> anyhow::Result<()> {
             let reload_count = Arc::clone(&reload_count);
             move || {
                 reload_count.fetch_add(1, Ordering::SeqCst);
-                Ok(())
+                async { Ok(()) }
             }
         },
         {
             let refresh_count = Arc::clone(&refresh_count);
             move || {
                 refresh_count.fetch_add(1, Ordering::SeqCst);
-                Ok(())
+                async { Ok(()) }
             }
         },
     )
@@ -56,11 +56,53 @@ async fn management_server_triggers_reload_and_refresh() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn management_server_returns_internal_error_when_callback_fails() -> anyhow::Result<()> {
+async fn management_server_awaits_async_reload_callback_before_returning_success()
+-> anyhow::Result<()> {
+    let reload_count = Arc::new(AtomicUsize::new(0));
     let server = ManagementServer::spawn(
         "127.0.0.1:0",
-        || Err(anyhow::anyhow!("reload failed")),
-        || Ok(()),
+        {
+            let reload_count = Arc::clone(&reload_count);
+            move || {
+                let reload_count = Arc::clone(&reload_count);
+                async move {
+                    sleep(Duration::from_millis(50)).await;
+                    reload_count.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                }
+            }
+        },
+        || async { Ok(()) },
+    )
+    .await?;
+
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(1))
+        .build()?;
+
+    let started_at = Instant::now();
+    let reload_response = client.post(server.url("/reload_user")).send().await?;
+    assert_eq!(reload_response.status(), reqwest::StatusCode::OK);
+    assert!(
+        started_at.elapsed() >= Duration::from_millis(50),
+        "管理接口应等待异步回调完成后再返回"
+    );
+    assert_eq!(reload_count.load(Ordering::SeqCst), 1);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn management_server_returns_internal_error_when_async_reload_callback_fails()
+-> anyhow::Result<()> {
+    let server = ManagementServer::spawn(
+        "127.0.0.1:0",
+        || async {
+            sleep(Duration::from_millis(10)).await;
+            Err(anyhow::anyhow!("reload failed"))
+        },
+        || async { Ok(()) },
     )
     .await?;
 
@@ -80,12 +122,15 @@ async fn management_server_returns_internal_error_when_callback_fails() -> anyho
 }
 
 #[tokio::test]
-async fn management_server_returns_internal_error_when_refresh_callback_fails() -> anyhow::Result<()>
-{
+async fn management_server_returns_internal_error_when_async_refresh_callback_fails()
+-> anyhow::Result<()> {
     let server = ManagementServer::spawn(
         "127.0.0.1:0",
-        || Ok(()),
-        || Err(anyhow::anyhow!("refresh failed")),
+        || async { Ok(()) },
+        || async {
+            sleep(Duration::from_millis(10)).await;
+            Err(anyhow::anyhow!("refresh failed"))
+        },
     )
     .await?;
 
@@ -136,6 +181,55 @@ async fn cli_management_commands_read_config_and_hit_management_endpoint() -> an
 
     let refresh_output = run_cli_command(&test_root, "refresh-preset-rules").await?;
     assert!(refresh_output.status.success(), "{refresh_output:#?}");
+
+    mock_server.verify().await;
+    std::fs::remove_dir_all(&test_root)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn cli_management_commands_fail_when_management_endpoint_returns_error() -> anyhow::Result<()>
+{
+    let test_root = create_test_root("management-cli-endpoint-error");
+    let mock_server = MockServer::start().await;
+    std::fs::write(
+        test_root.join("config.json"),
+        format!(
+            "{{\n  \"listen\": \"127.0.0.1:0\",\n  \"user_rules\": {{\n    \"path\": \"rules/user.txt\"\n  }},\n  \"management\": \"{}\"\n}}\n",
+            mock_server.address()
+        ),
+    )?;
+    std::fs::create_dir_all(test_root.join("rules"))?;
+    std::fs::write(test_root.join("rules/user.txt"), "example.com\n")?;
+
+    Mock::given(method("POST"))
+        .and(path("/reload_user"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("reload failed"))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/refresh_preset"))
+        .respond_with(ResponseTemplate::new(500).set_body_string("refresh failed"))
+        .expect(1)
+        .mount(&mock_server)
+        .await;
+
+    let reload_output = run_cli_command(&test_root, "reload-user-rules").await?;
+    assert!(!reload_output.status.success(), "{reload_output:#?}");
+    let reload_stderr = String::from_utf8_lossy(&reload_output.stderr);
+    assert!(
+        reload_stderr.contains("reload failed"),
+        "stderr 应透传管理接口错误，实际为: {reload_stderr}"
+    );
+
+    let refresh_output = run_cli_command(&test_root, "refresh-preset-rules").await?;
+    assert!(!refresh_output.status.success(), "{refresh_output:#?}");
+    let refresh_stderr = String::from_utf8_lossy(&refresh_output.stderr);
+    assert!(
+        refresh_stderr.contains("refresh failed"),
+        "stderr 应透传管理接口错误，实际为: {refresh_stderr}"
+    );
 
     mock_server.verify().await;
     std::fs::remove_dir_all(&test_root)?;

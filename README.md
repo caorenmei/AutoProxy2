@@ -41,7 +41,7 @@ cargo run --bin autoproxy2 -- serve
 ```
 
 ### 触发本地管理命令
-`reload-user-rules` 与 `refresh-preset-rules` 需要在当前目录存在可读取的 `config.json`，且其中已配置 `management`，命令会继续请求该管理地址。`status` 当前只输出本地提示文本 `status requested`，不读取 `config.json`，也不依赖 `management`。
+`reload-user-rules` 与 `refresh-preset-rules` 需要在当前目录存在可读取的 `config.json`，且其中已配置 `management`，命令会继续请求该管理地址，并按管理接口的真实成功或失败结果退出。`status` 当前只输出本地提示文本 `status requested`，不读取 `config.json`，也不依赖 `management`。
 
 ```bash
 cargo run --bin autoproxy2 -- reload-user-rules
@@ -60,8 +60,8 @@ cargo run --bin http_client -- --url http://example.com --proxy http://127.0.0.1
 当 `management` 已配置且为 loopback 地址时，`autoproxy2 serve` 会同时启动本地管理 HTTP 服务：
 
 - `GET /`：返回 `hello, world`，可用于本地探活。
-- `POST /reload_user`：异步触发用户规则重载，请求成功时立即返回 `ok`。
-- `POST /refresh_preset`：异步触发预设规则刷新，请求成功时立即返回 `ok`。
+- `POST /reload_user`：等待用户规则重载完成；成功返回 `200 ok`，失败返回 `500` 与错误信息。
+- `POST /refresh_preset`：等待预设规则刷新完成；成功返回 `200 ok`，失败返回 `500` 与错误信息。
 
 示例：
 

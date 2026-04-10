@@ -86,13 +86,25 @@ impl HttpClient {
     /// # 异常
     /// - 本方法不会抛出异常；所有失败都通过 `Result` 返回。
     pub async fn post_empty(&self, url: &str) -> anyhow::Result<()> {
-        self.client
+        let response = self
+            .client
             .post(url)
             .send()
             .await
-            .with_context(|| format!("发送空 POST 请求失败: {url}"))?
-            .error_for_status()
-            .with_context(|| format!("空 POST 请求返回非成功状态: {url}"))?;
-        Ok(())
+            .with_context(|| format!("发送空 POST 请求失败: {url}"))?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+
+        let body = response
+            .text()
+            .await
+            .with_context(|| format!("读取空 POST 错误响应失败: {url}"))?;
+        let detail = body.trim();
+        if detail.is_empty() {
+            anyhow::bail!("空 POST 请求返回非成功状态: {url} ({status})");
+        }
+        anyhow::bail!("空 POST 请求返回非成功状态: {url} ({status}): {detail}");
     }
 }
