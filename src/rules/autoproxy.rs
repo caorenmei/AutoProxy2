@@ -18,6 +18,7 @@ pub struct PresetRule {
 /// - 成功时返回提取出的需要代理域名规则。
 /// - 失败时返回解码或 UTF-8 转换错误。
 pub fn parse_autoproxy_base64(input: &str) -> Result<Vec<PresetRule>, AppError> {
+    let input = input.trim();
     let decoded = base64::engine::general_purpose::STANDARD
         .decode(input)
         .map_err(|err| AppError::InvalidInput(err.to_string()))?;

@@ -28,6 +28,17 @@ async fn runtime_returns_upstream_for_matched_host() {
 }
 
 #[tokio::test]
+async fn runtime_falls_back_to_direct_when_upstream_is_missing() {
+    let runtime =
+        ProxyRuntime::without_upstream(RuleMatcher::from_patterns(vec!["example.com".into()]));
+    let decision = runtime
+        .resolve_http_host("example.com")
+        .await
+        .expect("route should resolve");
+    assert_eq!(decision.as_str(), "direct");
+}
+
+#[tokio::test]
 async fn runtime_extracts_connect_host_before_deciding() {
     let runtime = ProxyRuntime::new(
         "http://127.0.0.1:7890".parse().unwrap(),
