@@ -1,8 +1,9 @@
 use std::{
     fs,
+    net::SocketAddr,
     path::{Path, PathBuf},
-    sync::Arc,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{Arc, Mutex},
+    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -11,6 +12,15 @@ use autoproxy2::{
     state::SharedRuleState,
     updater::{load_rule_state, spawn_refresh_tasks},
 };
+use bytes::Bytes;
+use http_body_util::Full;
+use hyper::body::Incoming;
+use hyper::service::service_fn;
+use hyper::{Method, Request, Response, StatusCode};
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::server::conn::auto::Builder as AutoBuilder;
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
 
 static TEST_DIR_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -81,24 +91,19 @@ async fn spawn_refresh_tasks_refreshes_remote_preset_rules() {
 async fn spawn_refresh_tasks_keeps_previous_rules_when_remote_base64_is_invalid() {
     let dir = TestDir::new("refresh-invalid-base64");
     fs::write(dir.path().join("user.txt"), "example.com\n").expect("用户规则文件应写入成功");
-    fs::write(
-        dir.path().join("gfwlist.txt"),
-        encode_autoproxy(&["google.com"]),
-    )
-    .expect("初始预设规则文件应写入成功");
 
-    let server = autoproxy2::http::server::HttpServer::spawn("127.0.0.1:0", dir.path())
+    let server = RefreshTestServer::spawn(encode_autoproxy(&["google.com"]))
         .await
         .expect("HTTP 服务应启动成功");
 
-    let config = test_config(dir.path(), &server.url("/gfwlist.txt"), Some(1));
+    let config = test_config(dir.path(), &server.url(), Some(1));
     let state = load_rule_state(&config).await.expect("规则状态应加载成功");
+    let initial_attempts = server.request_count();
     let handles = spawn_refresh_tasks(config, state.clone()).expect("刷新任务应创建成功");
 
-    fs::write(dir.path().join("gfwlist.txt"), "%%%invalid-base64%%%")
-        .expect("非法预设规则文件应写入成功");
+    server.set_response_body("%%%invalid-base64%%%");
 
-    wait_for_refresh_attempt().await;
+    wait_for_refresh_attempt(&server, initial_attempts).await;
 
     let matcher = state.matcher().await;
     assert!(matcher.should_use_upstream("example.com"));
@@ -111,21 +116,20 @@ async fn spawn_refresh_tasks_keeps_previous_rules_when_remote_base64_is_invalid(
 #[tokio::test]
 async fn spawn_refresh_tasks_keeps_previous_rules_when_remote_returns_error() {
     let dir = TestDir::new("refresh-http-error");
-    let cache_path = dir.path().join("gfwlist.txt");
     fs::write(dir.path().join("user.txt"), "example.com\n").expect("用户规则文件应写入成功");
-    fs::write(&cache_path, encode_autoproxy(&["google.com"])).expect("初始预设规则文件应写入成功");
 
-    let server = autoproxy2::http::server::HttpServer::spawn("127.0.0.1:0", dir.path())
+    let server = RefreshTestServer::spawn(encode_autoproxy(&["google.com"]))
         .await
         .expect("HTTP 服务应启动成功");
 
-    let config = test_config(dir.path(), &server.url("/gfwlist.txt"), Some(1));
+    let config = test_config(dir.path(), &server.url(), Some(1));
     let state = load_rule_state(&config).await.expect("规则状态应加载成功");
+    let initial_attempts = server.request_count();
     let handles = spawn_refresh_tasks(config, state.clone()).expect("刷新任务应创建成功");
 
-    fs::remove_file(&cache_path).expect("预设规则文件应删除成功");
+    server.set_status_code(404);
 
-    wait_for_refresh_attempt().await;
+    wait_for_refresh_attempt(&server, initial_attempts).await;
 
     let matcher = state.matcher().await;
     assert!(matcher.should_use_upstream("example.com"));
@@ -202,14 +206,132 @@ async fn wait_for_match(state: &SharedRuleState, host: &str) {
     .expect("等待规则刷新超时");
 }
 
-async fn wait_for_refresh_attempt() {
-    tokio::time::sleep(Duration::from_millis(1_500)).await;
+async fn wait_for_refresh_attempt(server: &RefreshTestServer, initial_attempts: usize) {
+    wait_for_request_attempt(server, initial_attempts + 1).await;
+}
+
+async fn wait_for_request_attempt(server: &RefreshTestServer, expected_attempts: usize) {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            if server.request_count() >= expected_attempts {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("等待刷新请求发出超时");
 }
 
 fn abort_handles(handles: Vec<tokio::task::JoinHandle<()>>) {
     for handle in handles {
         handle.abort();
     }
+}
+
+struct RefreshTestServer {
+    local_addr: SocketAddr,
+    request_count: Arc<AtomicUsize>,
+    response: Arc<Mutex<RefreshResponse>>,
+    task: JoinHandle<std::io::Result<()>>,
+}
+
+impl RefreshTestServer {
+    async fn spawn(initial_body: String) -> anyhow::Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("测试 HTTP 服务应绑定成功");
+        let local_addr = listener
+            .local_addr()
+            .expect("测试 HTTP 服务应返回监听地址");
+        let request_count = Arc::new(AtomicUsize::new(0));
+        let response = Arc::new(Mutex::new(RefreshResponse {
+            status: StatusCode::OK,
+            body: initial_body,
+        }));
+        let task_request_count = Arc::clone(&request_count);
+        let task_response = Arc::clone(&response);
+
+        let task = tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await?;
+                let io = TokioIo::new(stream);
+                let request_count = Arc::clone(&task_request_count);
+                let response = Arc::clone(&task_response);
+                tokio::spawn(async move {
+                    let service = service_fn(move |request| {
+                        let request_count = Arc::clone(&request_count);
+                        let response = Arc::clone(&response);
+                        async move { handle_refresh_request(request, request_count, response).await }
+                    });
+                    let builder = AutoBuilder::new(TokioExecutor::new());
+                    let _ = builder.serve_connection(io, service).await;
+                });
+            }
+        });
+
+        Ok(Self {
+            local_addr,
+            request_count,
+            response,
+            task,
+        })
+    }
+
+    fn url(&self) -> String {
+        format!("http://{}/gfwlist.txt", self.local_addr)
+    }
+
+    fn request_count(&self) -> usize {
+        self.request_count.load(Ordering::SeqCst)
+    }
+
+    fn set_response_body(&self, body: &str) {
+        let mut response = self.response.lock().expect("响应状态锁应获取成功");
+        response.body = body.to_string();
+    }
+
+    fn set_status_code(&self, status_code: u16) {
+        let mut response = self.response.lock().expect("响应状态锁应获取成功");
+        response.status = StatusCode::from_u16(status_code).expect("状态码应有效");
+    }
+}
+
+impl Drop for RefreshTestServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+struct RefreshResponse {
+    status: StatusCode,
+    body: String,
+}
+
+async fn handle_refresh_request(
+    request: Request<Incoming>,
+    request_count: Arc<AtomicUsize>,
+    response: Arc<Mutex<RefreshResponse>>,
+) -> Result<Response<Full<Bytes>>, std::convert::Infallible> {
+    request_count.fetch_add(1, Ordering::SeqCst);
+    if request.method() != Method::GET {
+        return Ok(Response::builder()
+            .status(StatusCode::METHOD_NOT_ALLOWED)
+            .body(Full::new(Bytes::from_static(b"method not allowed")))
+            .expect("405 响应应构建成功"));
+    }
+    if request.uri().path() != "/gfwlist.txt" {
+        return Ok(Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Full::new(Bytes::from_static(b"not found")))
+            .expect("404 响应应构建成功"));
+    }
+
+    let response = response.lock().expect("响应状态锁应获取成功");
+    Ok(Response::builder()
+        .status(response.status)
+        .body(Full::new(Bytes::from(response.body.clone())))
+        .expect("测试响应应构建成功"))
 }
 
 struct TestDir {
