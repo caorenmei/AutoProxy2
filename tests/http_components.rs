@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -7,6 +7,8 @@ use anyhow::Context;
 use autoproxy2::http::server::HttpServer;
 use tempfile::tempdir;
 use tokio::time::sleep;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 
@@ -135,10 +137,10 @@ impl ChildGuard {
         Ok(Self { child })
     }
 
-    fn stdout(&mut self) -> anyhow::Result<&mut std::process::ChildStdout> {
+    fn take_stdout(&mut self) -> anyhow::Result<std::process::ChildStdout> {
         self.child
             .stdout
-            .as_mut()
+            .take()
             .context("http_server stdout 未被捕获")
     }
 }
@@ -168,11 +170,11 @@ async fn http_server_binary_prints_bound_addr_and_serves_files() -> anyhow::Resu
             .stderr(Stdio::inherit()),
     )?;
 
-    let mut stdout = BufReader::new(child.stdout()?);
-    let mut addr = String::new();
-    stdout
-        .read_line(&mut addr)
-        .context("应从 stdout 读取实际监听地址")?;
+    let addr = read_line_with_timeout(
+        BufReader::new(child.take_stdout()?),
+        Duration::from_secs(2),
+        "监听地址",
+    )?;
     let addr = addr.trim();
     assert!(!addr.is_empty(), "stdout 应打印实际监听地址");
 
@@ -188,6 +190,27 @@ async fn http_server_binary_prints_bound_addr_and_serves_files() -> anyhow::Resu
     )
     .await?;
 
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn read_line_with_timeout_returns_error_when_newline_is_missing() -> anyhow::Result<()> {
+    let (reader, mut writer) = UnixStream::pair()?;
+    let writer = std::thread::spawn(move || -> anyhow::Result<()> {
+        writer.write_all(b"127.0.0.1:0")?;
+        std::thread::sleep(Duration::from_millis(200));
+        Ok(())
+    });
+
+    let error = read_line_with_timeout(BufReader::new(reader), Duration::from_millis(50), "监听地址")
+        .expect_err("缺少换行且写端保持打开时应超时返回");
+    assert!(
+        format!("{error:#}").contains("等待监听地址输出超时"),
+        "错误信息应说明等待 stdout 超时，实际为: {error:#}"
+    );
+
+    writer.join().expect("写线程应正常结束")?;
     Ok(())
 }
 
@@ -237,6 +260,43 @@ async fn wait_for_child_exit(
     }
 
     anyhow::bail!("等待 http_server 退出超时: {timeout:?}")
+}
+
+fn read_line_with_timeout<R>(
+    reader: BufReader<R>,
+    timeout: Duration,
+    output_name: &str,
+) -> anyhow::Result<String>
+where
+    R: Read + Send + 'static,
+{
+    let output_name = output_name.to_owned();
+    let output_name_in_thread = output_name.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut reader = reader;
+        let mut line = String::new();
+        let result = reader
+            .read_line(&mut line)
+            .with_context(|| format!("应从 stdout 读取{output_name_in_thread}"))
+            .and_then(|bytes| {
+                if bytes == 0 {
+                    anyhow::bail!("stdout 在输出{output_name_in_thread}前已结束");
+                }
+                Ok(line)
+            });
+        let _ = sender.send(result);
+    });
+
+    match receiver.recv_timeout(timeout) {
+        Ok(result) => result,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            anyhow::bail!("等待{output_name}输出超时: {timeout:?}")
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            anyhow::bail!("读取{output_name}时后台线程意外结束")
+        }
+    }
 }
 
 async fn wait_for_success(
