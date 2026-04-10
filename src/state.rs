@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::rules::matcher::RuleMatcher;
+use tokio::sync::RwLock;
 
 /// 当前生效的规则快照。
 #[derive(Debug, Clone)]
@@ -25,5 +26,82 @@ impl RuleSnapshot {
             version,
             matcher: Arc::new(matcher),
         }
+    }
+}
+
+/// 可共享的规则状态。
+///
+/// 该类型负责在运行时持有当前生效的规则快照，并允许后台刷新任务以原子替换的方式更新快照。
+///
+/// # 参数
+/// - 无；请通过 `new` 或 `empty` 创建实例。
+///
+/// # 返回
+/// - 成功构建后可在多个任务之间克隆并共享同一份规则状态。
+///
+/// # 异常
+/// - 本类型不会抛出异常；所有异步访问通过 `await` 完成。
+#[derive(Debug, Clone)]
+pub struct SharedRuleState(Arc<RwLock<RuleSnapshot>>);
+
+impl SharedRuleState {
+    /// 使用已有规则快照创建共享状态。
+    ///
+    /// # 参数
+    /// - `snapshot`: 初始生效的规则快照。
+    ///
+    /// # 返回
+    /// - 返回可在多个任务间共享的规则状态句柄。
+    ///
+    /// # 异常
+    /// - 本方法不会抛出异常。
+    pub fn new(snapshot: RuleSnapshot) -> Self {
+        Self(Arc::new(RwLock::new(snapshot)))
+    }
+
+    /// 创建空规则状态。
+    ///
+    /// # 参数
+    /// - 无。
+    ///
+    /// # 返回
+    /// - 返回包含空匹配器的共享规则状态。
+    ///
+    /// # 异常
+    /// - 本方法不会抛出异常。
+    pub fn empty() -> Self {
+        Self::new(RuleSnapshot::new(0, RuleMatcher::from_patterns(Vec::new())))
+    }
+
+    /// 原子替换当前规则快照。
+    ///
+    /// # 参数
+    /// - `snapshot`: 新的规则快照。
+    ///
+    /// # 返回
+    /// - 成功后返回 `()`，表示后续读取将看到新快照。
+    ///
+    /// # 异常
+    /// - 本方法不会抛出异常；锁竞争通过异步等待处理。
+    pub async fn replace(&self, snapshot: RuleSnapshot) {
+        *self.0.write().await = snapshot;
+    }
+
+    /// 读取当前生效的规则匹配器副本。
+    ///
+    /// # 参数
+    /// - 无。
+    ///
+    /// # 返回
+    /// - 返回当前快照中的 `RuleMatcher` 克隆，可安全脱离锁后使用。
+    ///
+    /// # 异常
+    /// - 本方法不会抛出异常；锁竞争通过异步等待处理。
+    pub async fn matcher(&self) -> RuleMatcher {
+        self.0.read().await.matcher.as_ref().clone()
+    }
+
+    pub(crate) async fn next_version(&self) -> u64 {
+        self.0.read().await.version + 1
     }
 }
