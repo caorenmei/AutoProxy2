@@ -53,7 +53,9 @@ impl HttpServer {
         let listener = TcpListener::bind(listen)
             .await
             .with_context(|| format!("绑定 HTTP 监听地址失败: {listen}"))?;
-        let local_addr = listener.local_addr().context("读取 HTTP 本地监听地址失败")?;
+        let local_addr = listener
+            .local_addr()
+            .context("读取 HTTP 本地监听地址失败")?;
         let task = tokio::spawn(async move {
             loop {
                 let (stream, _) = match listener.accept().await {
@@ -127,7 +129,9 @@ async fn validate_root(root: &Path) -> anyhow::Result<PathBuf> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             bail!("HTTP 根目录不存在: {}", root.display())
         }
-        Err(error) => Err(error).with_context(|| format!("读取 HTTP 根目录失败: {}", root.display())),
+        Err(error) => {
+            Err(error).with_context(|| format!("读取 HTTP 根目录失败: {}", root.display()))
+        }
     }
 }
 

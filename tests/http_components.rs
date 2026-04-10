@@ -91,11 +91,7 @@ async fn http_client_downloads_text_without_reading_env_proxy() -> anyhow::Resul
     let body = client.download_text(&server.url("/hello.txt")).await?;
     assert_eq!(body, "hello without env proxy\n");
     assert_proxy_env_points_to(&proxy_url);
-    assert_eq!(
-        proxy.request_count(),
-        0,
-        "new(None) 应显式禁用环境代理"
-    );
+    assert_eq!(proxy.request_count(), 0, "new(None) 应显式禁用环境代理");
 
     Ok(())
 }
@@ -622,10 +618,7 @@ async fn handle_proxy_connection(
         .read_line(&mut request_line)
         .await
         .context("fake proxy 应读取请求行")?;
-    anyhow::ensure!(
-        !request_line.is_empty(),
-        "fake proxy 收到空请求行"
-    );
+    anyhow::ensure!(!request_line.is_empty(), "fake proxy 收到空请求行");
 
     loop {
         let mut header = String::new();
@@ -641,9 +634,7 @@ async fn handle_proxy_connection(
     let mut parts = request_line.split_whitespace();
     let method = parts.next().context("fake proxy 请求行缺少方法")?;
     let url = parts.next().context("fake proxy 请求行缺少 URL")?;
-    let version = parts
-        .next()
-        .context("fake proxy 请求行缺少 HTTP 版本")?;
+    let version = parts.next().context("fake proxy 请求行缺少 HTTP 版本")?;
     anyhow::ensure!(method == "GET", "fake proxy 仅支持 GET 请求");
     anyhow::ensure!(
         url.starts_with("http://"),

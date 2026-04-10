@@ -129,11 +129,7 @@ fn config_rejects_legacy_object_addresses() {
 
 #[test]
 fn config_rejects_invalid_listen_address_formats() {
-    for invalid_listen in [
-        "http://127.0.0.1:8080",
-        ":8080",
-        "127.0.0.1",
-    ] {
+    for invalid_listen in ["http://127.0.0.1:8080", ":8080", "127.0.0.1"] {
         let json = format!(
             r#"{{
                 "listen": "{invalid_listen}",
