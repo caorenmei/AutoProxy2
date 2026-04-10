@@ -171,6 +171,13 @@ async fn read_static_file(root: &Path, request_path: &str) -> std::io::Result<Op
         Err(error) => return Err(error),
     };
 
+    match tokio::fs::metadata(&canonical).await {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    }
+
     match tokio::fs::read(canonical).await {
         Ok(content) => Ok(Some(content)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),

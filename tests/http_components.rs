@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
@@ -41,6 +41,27 @@ async fn http_server_serves_hello_and_files() -> anyhow::Result<()> {
     let addr = server.local_addr();
     assert!(addr.ip().is_loopback());
     assert_ne!(addr.port(), 0);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_server_returns_not_found_for_directory_request() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    fs::create_dir(root.path().join("nested"))?;
+
+    let server = HttpServer::spawn("127.0.0.1:0", root.path()).await?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_millis(200))
+        .build()?;
+
+    let response = client
+        .get(server.url("/nested"))
+        .send()
+        .await
+        .context("目录请求应返回可预期响应")?;
+    assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
 
     Ok(())
 }
@@ -185,13 +206,17 @@ async fn http_server_binary_rejects_invalid_root_before_listening() -> anyhow::R
             .stdout(Stdio::piped())
             .stderr(Stdio::piped()),
     )?;
-    let mut stdout = BufReader::new(child.stdout()?);
-    let mut addr = String::new();
-    stdout.read_line(&mut addr)?;
-
-    assert!(addr.trim().is_empty(), "无效 root 时不应打印监听地址");
     let status = wait_for_child_exit(&mut child, Duration::from_secs(2)).await?;
     assert!(!status.success(), "无效 root 应导致 http_server 非零退出");
+
+    let mut addr = String::new();
+    child
+        .child
+        .stdout
+        .take()
+        .context("http_server stdout 未被捕获")?
+        .read_to_string(&mut addr)?;
+    assert!(addr.trim().is_empty(), "无效 root 时不应打印监听地址");
 
     Ok(())
 }
