@@ -7,10 +7,7 @@ fn config_loads_valid_json() {
         "upstream": "http://127.0.0.1:7890",
         "preset_rules": {
             "url": "https://example.com/list.txt",
-            "encoding": "base64",
-            "refresh_interval_seconds": 60,
-            "fetch_via_upstream": false,
-            "local_cache_path": "rules/preset.txt"
+            "refresh_interval_seconds": 60
         },
         "user_rules": {
             "path": "rules/user.txt"
@@ -22,7 +19,7 @@ fn config_loads_valid_json() {
     let debug = format!("{config:?}");
     assert!(debug.contains("127.0.0.1:8080"));
     assert!(debug.contains("http://127.0.0.1:7890"));
-    assert!(debug.contains("base64"));
+    assert!(debug.contains("refresh_interval_seconds: Some(60)"));
 }
 
 #[test]
@@ -31,11 +28,7 @@ fn config_rejects_non_http_upstream_url() {
         "listen": "127.0.0.1:8080",
         "upstream": "socks5://127.0.0.1:1080",
         "preset_rules": {
-            "url": "https://example.com/list.txt",
-            "encoding": "base64",
-            "refresh_interval_seconds": 60,
-            "fetch_via_upstream": false,
-            "local_cache_path": "rules/preset.txt"
+            "url": "https://example.com/list.txt"
         },
         "user_rules": {
             "path": "rules/user.txt"
@@ -108,11 +101,7 @@ fn config_rejects_legacy_object_addresses() {
         "listen": { "host": "127.0.0.1", "port": 8080 },
         "upstream": { "url": "http://127.0.0.1:7890" },
         "preset_rules": {
-            "url": "https://example.com/list.txt",
-            "encoding": "base64",
-            "refresh_interval_seconds": 60,
-            "fetch_via_upstream": false,
-            "local_cache_path": "rules/preset.txt"
+            "url": "https://example.com/list.txt"
         },
         "user_rules": {
             "path": "rules/user.txt",
@@ -125,6 +114,27 @@ fn config_rejects_legacy_object_addresses() {
     let message = error.to_string();
     assert!(message.contains("invalid type"));
     assert!(message.contains("string"));
+}
+
+#[test]
+fn config_rejects_legacy_preset_rules_fields() {
+    let json = r#"{
+        "listen": "127.0.0.1:8080",
+        "preset_rules": {
+            "url": "https://example.com/list.txt",
+            "encoding": "base64",
+            "fetch_via_upstream": false,
+            "local_cache_path": "rules/preset.txt"
+        },
+        "user_rules": {
+            "path": "rules/user.txt"
+        }
+    }"#;
+
+    let error = AppConfig::from_json_str(json).expect_err("旧版预设规则字段应被拒绝");
+    let message = error.to_string();
+    assert!(message.contains("unknown field"));
+    assert!(message.contains("encoding"));
 }
 
 #[test]

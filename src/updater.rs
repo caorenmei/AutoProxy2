@@ -128,11 +128,6 @@ async fn load_preset_patterns(
     preset: &PresetRulesConfig,
     client: &HttpClient,
 ) -> anyhow::Result<Vec<String>> {
-    match preset.encoding.as_str() {
-        "base64" => {}
-        other => return Err(anyhow!("暂不支持的预设规则编码: {other}")),
-    }
-
     let text = client.download_text(&preset.url).await?;
     Ok(parse_autoproxy_base64(&text)?
         .into_iter()
@@ -141,13 +136,8 @@ async fn load_preset_patterns(
 }
 
 fn build_preset_http_client(config: &AppConfig) -> anyhow::Result<Option<HttpClient>> {
-    let Some(preset) = config.preset_rules.as_ref() else {
+    let Some(_preset) = config.preset_rules.as_ref() else {
         return Ok(None);
     };
-    let proxy = if preset.fetch_via_upstream {
-        config.upstream.as_deref()
-    } else {
-        None
-    };
-    Ok(Some(HttpClient::new(proxy)?))
+    Ok(Some(HttpClient::new(None)?))
 }

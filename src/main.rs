@@ -1,10 +1,9 @@
 use std::convert::Infallible;
 use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use autoproxy2::config::{AppConfig, PresetRulesConfig};
 use autoproxy2::management::{ControlCommand, ManagementServer, trigger_refresh, trigger_reload};
 use autoproxy2::proxy::http::ProxyRuntime;
@@ -319,35 +318,14 @@ async fn load_user_patterns(path: &str) -> anyhow::Result<Vec<String>> {
 
 async fn load_preset_patterns(
     preset: &PresetRulesConfig,
-    upstream: Option<&str>,
+    _upstream: Option<&str>,
 ) -> anyhow::Result<Vec<String>> {
-    let proxy = if preset.fetch_via_upstream {
-        upstream
-    } else {
-        None
-    };
-    let client = autoproxy2::http::client::HttpClient::new(proxy)?;
+    let client = autoproxy2::http::client::HttpClient::new(None)?;
     let raw = client.download_text(&preset.url).await?;
-    persist_preset_cache(&preset.local_cache_path, &raw).await?;
-    if preset.encoding != "base64" {
-        bail!("unsupported preset encoding: {}", preset.encoding);
-    }
     Ok(parse_autoproxy_base64(&raw)?
         .into_iter()
         .map(|rule| rule.pattern)
         .collect())
-}
-
-async fn persist_preset_cache(path: &str, content: &str) -> anyhow::Result<()> {
-    let cache_path = Path::new(path);
-    if let Some(parent) = cache_path.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .with_context(|| format!("创建预设规则缓存目录失败: {}", parent.display()))?;
-    }
-    tokio::fs::write(cache_path, content)
-        .await
-        .with_context(|| format!("写入预设规则缓存失败: {}", cache_path.display()))
 }
 
 fn build_rule_state(

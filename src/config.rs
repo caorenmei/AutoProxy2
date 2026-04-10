@@ -48,17 +48,12 @@ impl AppConfig {
 
 /// 预设规则配置。
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PresetRulesConfig {
     /// 在线规则地址。
     pub url: String,
-    /// 在线规则编码格式。
-    pub encoding: String,
     /// 自动刷新间隔，单位秒。
     pub refresh_interval_seconds: Option<i64>,
-    /// 拉取规则时是否经由上游代理。
-    pub fetch_via_upstream: bool,
-    /// 本地缓存文件路径。
-    pub local_cache_path: String,
 }
 
 /// 用户规则配置。

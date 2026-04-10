@@ -3,10 +3,7 @@
   "upstream": "http://127.0.0.1:7890",
   "preset_rules": {
     "url": "https://example.com/autoproxy.txt",
-    "encoding": "base64",
-    "refresh_interval_seconds": 3600,
-    "fetch_via_upstream": false,
-    "local_cache_path": "rules/preset.txt"
+    "refresh_interval_seconds": 3600
   },
   "user_rules": {
     "path": "rules/user.txt",

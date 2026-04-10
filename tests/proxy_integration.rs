@@ -48,7 +48,7 @@ async fn downstream_proxy_refreshes_route_across_upstream_proxy_chain() -> anyho
     std::fs::write(
         downstream_root.join("config.json"),
         format!(
-            "{{\n  \"listen\": \"127.0.0.1:0\",\n  \"upstream\": \"http://{upstream_addr}\",\n  \"preset_rules\": {{\n    \"url\": \"http://{http_addr}/gfwlist.txt\",\n    \"encoding\": \"base64\",\n    \"refresh_interval_seconds\": 1,\n    \"fetch_via_upstream\": false,\n    \"local_cache_path\": \"rules/gfwlist-cache.txt\"\n  }},\n  \"user_rules\": {{\n    \"path\": \"rules/user.txt\"\n  }}\n}}\n"
+            "{{\n  \"listen\": \"127.0.0.1:0\",\n  \"upstream\": \"http://{upstream_addr}\",\n  \"preset_rules\": {{\n    \"url\": \"http://{http_addr}/gfwlist.txt\",\n    \"refresh_interval_seconds\": 1\n  }},\n  \"user_rules\": {{\n    \"path\": \"rules/user.txt\"\n  }}\n}}\n"
         ),
     )?;
 

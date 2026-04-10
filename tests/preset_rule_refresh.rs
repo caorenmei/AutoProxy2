@@ -163,28 +163,20 @@ fn spawn_refresh_tasks_skips_disabled_intervals() {
 }
 
 fn test_config(root: &Path, preset_url: &str, refresh_interval_seconds: Option<i64>) -> AppConfig {
-    let refresh = refresh_interval_seconds
-        .map(|value| format!(r#""refresh_interval_seconds": {value},"#))
-        .unwrap_or_default();
-    let json = format!(
-        r#"{{
-            "listen": "127.0.0.1:8080",
-            "preset_rules": {{
-                "url": "{preset_url}",
-                {refresh}
-                "encoding": "base64",
-                "fetch_via_upstream": false,
-                "local_cache_path": "{}"
-            }},
-            "user_rules": {{
-                "path": "{}",
-                "reload_interval_seconds": 1
-            }}
-        }}"#,
-        root.join("cache.txt").display(),
-        root.join("user.txt").display(),
-    );
-    AppConfig::from_json_str(&json).expect("测试配置应解析成功")
+    let mut json = serde_json::json!({
+        "listen": "127.0.0.1:8080",
+        "preset_rules": {
+            "url": preset_url
+        },
+        "user_rules": {
+            "path": root.join("user.txt").display().to_string(),
+            "reload_interval_seconds": 1
+        }
+    });
+    if let Some(value) = refresh_interval_seconds {
+        json["preset_rules"]["refresh_interval_seconds"] = serde_json::Value::from(value);
+    }
+    AppConfig::from_json_str(&json.to_string()).expect("测试配置应解析成功")
 }
 
 fn encode_autoproxy(domains: &[&str]) -> String {
