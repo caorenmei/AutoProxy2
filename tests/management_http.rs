@@ -81,6 +81,31 @@ async fn management_server_returns_internal_error_when_callback_fails() -> anyho
 }
 
 #[tokio::test]
+async fn management_server_returns_internal_error_when_refresh_callback_fails() -> anyhow::Result<()>
+{
+    let server = ManagementServer::spawn(
+        "127.0.0.1:0",
+        || Ok(()),
+        || Err(anyhow::anyhow!("refresh failed")),
+    )
+    .await?;
+
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_millis(200))
+        .build()?;
+
+    let refresh_response = client.post(server.url("/refresh_preset")).send().await?;
+    assert_eq!(
+        refresh_response.status(),
+        reqwest::StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(refresh_response.text().await?, "refresh failed");
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn cli_management_commands_read_config_and_hit_management_endpoint() -> anyhow::Result<()> {
     let test_root = create_test_root("management-cli-happy");
     let mock_server = MockServer::start().await;
