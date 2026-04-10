@@ -97,11 +97,9 @@ async fn refresh_rule_state(
     client: &HttpClient,
 ) -> anyhow::Result<()> {
     let patterns = load_rule_patterns(config, Some(client)).await?;
-    let snapshot = RuleSnapshot::new(
-        state.next_version().await,
-        RuleMatcher::from_patterns(patterns),
-    );
-    state.replace(snapshot).await;
+    state
+        .replace_matcher(RuleMatcher::from_patterns(patterns))
+        .await;
     Ok(())
 }
 

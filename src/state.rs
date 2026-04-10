@@ -87,21 +87,37 @@ impl SharedRuleState {
         *self.0.write().await = snapshot;
     }
 
-    /// 读取当前生效的规则匹配器副本。
+    /// 读取当前生效的规则匹配器共享快照。
     ///
     /// # 参数
     /// - 无。
     ///
     /// # 返回
-    /// - 返回当前快照中的 `RuleMatcher` 克隆，可安全脱离锁后使用。
+    /// - 返回当前快照中的 `Arc<RuleMatcher>`，可在脱离锁后零拷贝复用。
     ///
     /// # 异常
     /// - 本方法不会抛出异常；锁竞争通过异步等待处理。
-    pub async fn matcher(&self) -> RuleMatcher {
-        self.0.read().await.matcher.as_ref().clone()
+    pub async fn matcher(&self) -> Arc<RuleMatcher> {
+        Arc::clone(&self.0.read().await.matcher)
     }
 
-    pub(crate) async fn next_version(&self) -> u64 {
-        self.0.read().await.version + 1
+    /// 原子替换当前匹配器并递增版本号。
+    ///
+    /// # 参数
+    /// - `matcher`: 新的规则匹配器。
+    ///
+    /// # 返回
+    /// - 返回更新后的快照版本号。
+    ///
+    /// # 异常
+    /// - 本方法不会抛出异常；锁竞争通过异步等待处理。
+    pub(crate) async fn replace_matcher(&self, matcher: RuleMatcher) -> u64 {
+        let mut snapshot = self.0.write().await;
+        let version = snapshot.version + 1;
+        *snapshot = RuleSnapshot {
+            version,
+            matcher: Arc::new(matcher),
+        };
+        version
     }
 }
