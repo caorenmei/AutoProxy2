@@ -1,5 +1,6 @@
 use http::uri::Authority;
 use serde::Deserialize;
+use std::net::SocketAddr;
 
 use crate::error::AppError;
 
@@ -14,7 +15,7 @@ pub struct AppConfig {
     pub preset_rules: Option<PresetRulesConfig>,
     /// 用户规则配置。
     pub user_rules: UserRulesConfig,
-    /// 可选的管理地址，格式为 `{host}:{port}`。
+    /// 可选的管理地址，仅允许 loopback 地址，格式为 `{host}:{port}`。
     pub management: Option<String>,
 }
 
@@ -34,7 +35,7 @@ impl AppConfig {
         validate_host_port("listen", &config.listen)?;
 
         if let Some(management) = &config.management {
-            validate_host_port("management", management)?;
+            validate_management_host_port(management)?;
         }
 
         if let Some(upstream) = &config.upstream {
@@ -88,6 +89,19 @@ fn validate_host_port(field: &str, value: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+fn validate_management_host_port(value: &str) -> Result<(), AppError> {
+    validate_host_port("management", value)?;
+
+    let management = value
+        .parse::<SocketAddr>()
+        .map_err(|_| invalid_management_loopback())?;
+    if !management.ip().is_loopback() {
+        return Err(invalid_management_loopback());
+    }
+
+    Ok(())
+}
+
 fn invalid_host_port_format(field: &str) -> AppError {
     AppError::InvalidInput(format!("{field} must use {{host}}:{{port}} format"))
 }
@@ -96,6 +110,12 @@ fn invalid_host_port_host(field: &str) -> AppError {
     AppError::InvalidInput(format!(
         "{field} host must be a valid authority host in {{host}}:{{port}} format"
     ))
+}
+
+fn invalid_management_loopback() -> AppError {
+    AppError::InvalidInput(
+        "management must use a loopback IP address in {host}:{port} format".into(),
+    )
 }
 
 fn validate_upstream_url(value: &str) -> Result<(), AppError> {

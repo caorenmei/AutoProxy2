@@ -167,6 +167,42 @@ fn config_rejects_management_address_with_whitespace_in_host() {
 }
 
 #[test]
+fn config_rejects_non_loopback_management_address() {
+    for management in ["0.0.0.0:9090", "192.168.1.10:9090", "[2001:db8::1]:9090"] {
+        let json = format!(
+            r#"{{
+                "listen": "127.0.0.1:8080",
+                "user_rules": {{
+                    "path": "rules/user.txt"
+                }},
+                "management": "{management}"
+            }}"#
+        );
+
+        let error = AppConfig::from_json_str(&json).expect_err("config should fail");
+        assert!(matches!(
+            error,
+            AppError::InvalidInput(message)
+                if message.contains("management") && message.contains("loopback")
+        ));
+    }
+}
+
+#[test]
+fn config_loads_loopback_ipv6_management_address() {
+    let json = r#"{
+        "listen": "127.0.0.1:8080",
+        "user_rules": {
+            "path": "rules/user.txt"
+        },
+        "management": "[::1]:9090"
+    }"#;
+
+    let config = AppConfig::from_json_str(json).expect("config should parse");
+    assert_eq!(config.management.as_deref(), Some("[::1]:9090"));
+}
+
+#[test]
 fn config_rejects_addresses_with_invalid_authority_characters() {
     for (field, value) in [
         ("listen", "foo?bar:8080"),
