@@ -76,20 +76,21 @@ async fn http_client_downloads_text_without_reading_env_proxy() -> anyhow::Resul
 
     let server = HttpServer::spawn("127.0.0.1:0", root.path()).await?;
     let proxy = FakeProxy::spawn().await?;
-    let client = {
-        let _env = EnvVarGuard::set(&[
-            ("HTTP_PROXY", Some(proxy.url())),
-            ("http_proxy", Some(proxy.url())),
-            ("ALL_PROXY", Some(proxy.url())),
-            ("all_proxy", Some(proxy.url())),
-            ("NO_PROXY", Some(String::new())),
-            ("no_proxy", Some(String::new())),
-        ]);
-        HttpClient::new(None)?
-    };
+    let proxy_url = proxy.url();
+    let _env = EnvVarGuard::set(&[
+        ("HTTP_PROXY", Some(proxy_url.clone())),
+        ("http_proxy", Some(proxy_url.clone())),
+        ("ALL_PROXY", Some(proxy_url.clone())),
+        ("all_proxy", Some(proxy_url.clone())),
+        ("NO_PROXY", Some(String::new())),
+        ("no_proxy", Some(String::new())),
+    ]);
+    let client = HttpClient::new(None)?;
 
+    assert_proxy_env_points_to(&proxy_url);
     let body = client.download_text(&server.url("/hello.txt")).await?;
     assert_eq!(body, "hello without env proxy\n");
+    assert_proxy_env_points_to(&proxy_url);
     assert_eq!(
         proxy.request_count(),
         0,
@@ -308,6 +309,24 @@ impl Drop for EnvVarGuard {
                 }
             }
         }
+    }
+}
+
+fn assert_proxy_env_points_to(expected: &str) {
+    for key in ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+        assert_eq!(
+            std::env::var(key).ok().as_deref(),
+            Some(expected),
+            "{key} 应在请求期间保持测试注入值"
+        );
+    }
+
+    for key in ["NO_PROXY", "no_proxy"] {
+        assert_eq!(
+            std::env::var(key).ok().as_deref(),
+            Some(""),
+            "{key} 应在请求期间保持为空字符串"
+        );
     }
 }
 
