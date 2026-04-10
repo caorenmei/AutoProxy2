@@ -19,9 +19,12 @@ cargo run --bin http_client -- --url http://example.com --proxy http://127.0.0.1
 ```
 
 ### 触发规则维护命令
+以下 CLI 运维命令当前都按统一入口约束要求先准备当前目录下的 `config.json`，并确保其中已配置 `management`；其中 `status` 目前仍只输出本地提示文本。
+
 ```bash
 cargo run --bin autoproxy2 -- reload-user-rules
 cargo run --bin autoproxy2 -- refresh-preset-rules
+cargo run --bin autoproxy2 -- status
 ```
 
 如果需要直接检查管理接口，也可以使用：

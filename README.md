@@ -8,7 +8,7 @@ AutoProxy2 是一个使用 Rust 编写的 HTTP 代理分流服务。当前版本
 - `http_client`：最小 HTTP 客户端，可选经代理访问目标 URL，便于验证直连或代理请求路径。
 
 ## 当前配置模型
-当前 `config.json` 仅包含以下字段，不再使用旧版 `encoding`、`fetch_via_upstream`、`local_cache_path`：
+当前 `config.json` 的核心字段示例如下，不再使用旧版 `encoding`、`fetch_via_upstream`、`local_cache_path`。以下内容用于说明当前主流程依赖的关键字段，不将顶层 `AppConfig` / `user_rules` 的未知字段处理描述为既有稳定契约；当前仅 `PresetRulesConfig` 明确拒绝未知字段。
 
 ```json
 {
@@ -41,7 +41,7 @@ cargo run --bin autoproxy2 -- serve
 ```
 
 ### 触发本地管理命令
-以下命令中，`reload-user-rules` 与 `refresh-preset-rules` 会读取当前目录下的 `config.json`，再请求其中配置的 `management` 地址；`status` 当前仅输出本地提示文本，不访问管理服务。
+以下命令当前都应在可读取 `config.json` 且已配置 `management` 的前提下执行。`reload-user-rules` 与 `refresh-preset-rules` 会继续请求其中配置的管理地址；`status` 目前仍只输出本地提示文本，但运维与使用文档按当前命令入口约束统一要求先准备 `config.json` 与 `management`。
 
 ```bash
 cargo run --bin autoproxy2 -- reload-user-rules

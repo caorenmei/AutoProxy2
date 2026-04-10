@@ -1,7 +1,7 @@
 # 代理服务架构
 
 ## 模块划分
-- `config`：读取并校验 `config.json`，当前模型仅包含 `listen`、`upstream`、`preset_rules`、`user_rules`、`management` 五类字段，其中 `management` 只能绑定 loopback 地址。
+- `config`：读取并校验 `config.json`，当前主流程围绕 `listen`、`upstream`、`preset_rules`、`user_rules`、`management` 这些核心字段展开；其中 `management` 只能绑定 loopback 地址。文档中的字段列表用于说明当前实现关注的核心配置，不把顶层 `AppConfig` / `user_rules` 对未知字段的处理表述为已完全收紧的稳定契约；当前仅 `PresetRulesConfig` 明确拒绝未知字段。
 - `rules`：负责解析用户规则与 AutoProxy base64 预设规则，并通过 `RuleMatcher` 提供统一域名匹配能力。
 - `http`：提供共享 HTTP 组件；`http::client::HttpClient` 统一封装直连请求，供预设规则下载、管理接口调用与独立 `http_client` 二进制复用；`http::server::HttpServer` 提供最小静态文件服务，供独立 `http_server` 二进制和测试复用。
 - `proxy`：封装 HTTP 请求分流与真实转发链路；`ProxyRuntime` 维护可复用的直连 / 上游 `reqwest::Client` 连接池，并在请求级别替换最新 `RuleMatcher`。
@@ -28,7 +28,7 @@
 - `management` 已配置时，主进程会在 loopback 地址上启动 `ManagementServer`。
 - `GET /` 返回固定文本 `hello, world`，用于本地探活。
 - `POST /reload_user` 与 `POST /refresh_preset` 只负责提交异步任务，接口立即返回 `ok`；真正的规则加载与下载在后台任务中执行。
-- `autoproxy2 reload-user-rules` 与 `autoproxy2 refresh-preset-rules` 会读取本地 `config.json` 后调用同一组管理 HTTP 端点；`autoproxy2 status` 当前仅输出本地提示文本，不访问管理服务。
+- `autoproxy2 reload-user-rules`、`autoproxy2 refresh-preset-rules` 与 `autoproxy2 status` 的运维入口当前都按需要先准备本地 `config.json`，并要求其中已配置 `management`；其中前两者会调用管理 HTTP 端点，`status` 目前仍只输出本地提示文本。
 
 ## 真实 HTTP 代理链路
 1. `ProxyServer` 监听 `listen` 地址，为每个连接复用共享 `ProxyRuntime` 与当前规则状态。
