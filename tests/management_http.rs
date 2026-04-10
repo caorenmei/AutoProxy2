@@ -1,15 +1,14 @@
 use std::sync::{
-    Arc,
-    OnceLock,
+    Arc, OnceLock,
     atomic::{AtomicUsize, Ordering},
 };
 use std::time::Duration;
 
 use autoproxy2::management::ManagementServer;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::Command;
-use tokio::process::ChildStdout;
 use tokio::process::ChildStderr;
+use tokio::process::ChildStdout;
+use tokio::process::Command;
 use tokio::time::{Instant, sleep};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};

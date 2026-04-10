@@ -250,19 +250,19 @@ fn spawn_periodic_reload_tasks(config: Arc<AppConfig>, shared_rules: Arc<RwLock<
         });
     }
 
-    if let Some(preset) = &config.preset_rules {
-        if let Some(interval) = positive_interval(preset.refresh_interval_seconds) {
-            let config = Arc::clone(&config);
-            let shared_rules = Arc::clone(&shared_rules);
-            tokio::spawn(async move {
-                loop {
-                    tokio::time::sleep(interval).await;
-                    if let Err(error) = refresh_preset_rules(config.as_ref(), &shared_rules).await {
-                        eprintln!("periodic refresh preset rules failed: {error:#}");
-                    }
+    if let Some(preset) = &config.preset_rules
+        && let Some(interval) = positive_interval(preset.refresh_interval_seconds)
+    {
+        let config = Arc::clone(&config);
+        let shared_rules = Arc::clone(&shared_rules);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(interval).await;
+                if let Err(error) = refresh_preset_rules(config.as_ref(), &shared_rules).await {
+                    eprintln!("periodic refresh preset rules failed: {error:#}");
                 }
-            });
-        }
+            }
+        });
     }
 }
 

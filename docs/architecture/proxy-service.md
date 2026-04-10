@@ -1,21 +1,39 @@
 # 代理服务架构
 
 ## 模块划分
-- `config`：读取与校验 `config.json`，为监听地址、上游代理、规则刷新与管理通道提供统一配置模型。
-- `rules`：负责解析用户规则与 AutoProxy 预设规则，并提供统一的域名匹配能力。
-- `proxy`：承载 HTTP 请求与 CONNECT 隧道的分流判断，以及代理运行时骨架。
-- `updater`：负责合并用户规则与预设规则，为后续热更新提供统一入口。
-- `management`：负责解析本地控制命令，支持手动重载用户规则、刷新预设规则和查询状态。
-- `state`：保存当前生效的规则快照，作为请求路径与后台刷新之间的共享状态边界。
+- `config`：读取并校验 `config.json`，当前模型仅包含 `listen`、`upstream`、`preset_rules`、`user_rules`、`management` 五类字段，其中 `management` 只能绑定 loopback 地址。
+- `rules`：负责解析用户规则与 AutoProxy base64 预设规则，并通过 `RuleMatcher` 提供统一域名匹配能力。
+- `http`：提供共享 HTTP 组件；`http::client::HttpClient` 统一封装直连请求，供预设规则下载、管理接口调用与独立 `http_client` 二进制复用；`http::server::HttpServer` 提供最小静态文件服务，供独立 `http_server` 二进制和测试复用。
+- `proxy`：封装 HTTP 请求分流与真实转发链路；`ProxyRuntime` 维护可复用的直连 / 上游 `reqwest::Client` 连接池，并在请求级别替换最新 `RuleMatcher`。
+- `state`：定义共享规则快照抽象，提供版本号与匹配器的原子替换能力，供库级规则刷新场景复用。
+- `updater`：封装规则合并、初始加载与周期刷新辅助逻辑，负责把用户规则与预设规则收敛为统一匹配器。
+- `management`：提供本地管理 HTTP 服务与触发器，暴露 `GET /`、`POST /reload_user`、`POST /refresh_preset` 三个接口。
+- `main`：组装配置加载、初始规则构建、代理监听、管理监听与周期刷新任务。
 
-## 核心数据流
-1. 进程启动后读取 `config.json`，校验监听、上游代理与规则来源配置。
-2. 用户规则与预设规则分别解析后，由 `updater` 合并成统一规则集合。
-3. 统一规则集合被构造成 `RuleMatcher`，再封装成 `RuleSnapshot` 供运行时复用。
-4. HTTP 请求和 CONNECT 请求在进入实际转发前先提取目标主机，并查询当前规则快照。
-5. 命中规则时走上游代理，未命中规则时走直连路径。
-6. 管理命令或后台刷新任务在成功生成新规则集后，以原子替换的方式切换到新快照。
+## 共享 HTTP 组件
+1. `http_client` 二进制直接复用 `HttpClient`，支持 `--url` 与可选 `--proxy` 参数。
+2. `http_server` 二进制直接复用 `HttpServer`，支持 `--listen` 与 `--root` 参数，为本地联调提供最小静态文件服务。
+3. 主代理中的预设规则下载与管理命令触发均通过统一 HTTP 客户端完成，避免在不同路径重复实现请求逻辑。
+4. `HttpClient::new(None)` 会显式关闭系统代理，当前预设规则下载固定走直连链路，不经 `upstream`。
 
-## 当前实现边界
-- 当前版本已完成配置解析、规则解析、匹配器、管理命令解析与运行时分流骨架。
-- HTTP/CONNECT 的真实网络转发、后台刷新调度和管理 TCP 通道仍处于骨架阶段，后续可在现有模块边界内继续扩展。
+## 规则刷新与状态切换
+1. 进程启动时读取 `config.json`，先加载 `user_rules.path`，再按需下载 `preset_rules.url`，构造首个 `RuleState`。
+2. `RuleState` 同时保存版本号、用户规则列表、预设规则列表与当前 `RuleMatcher`，通过 `tokio::sync::RwLock` 在运行时共享。
+3. `user_rules.reload_interval_seconds` 为正数时，后台任务会周期性重读本地用户规则，并保留当前预设规则列表。
+4. `preset_rules.refresh_interval_seconds` 为正数时，后台任务会周期性重新下载并解析在线规则，并保留当前用户规则列表。
+5. 每次刷新成功后都会递增版本号，并用新的匹配器原子替换旧状态；刷新失败时保留旧状态，仅向标准错误输出日志。
+
+## 管理 HTTP 接口
+- `management` 未配置时，不启动管理服务。
+- `management` 已配置时，主进程会在 loopback 地址上启动 `ManagementServer`。
+- `GET /` 返回固定文本 `hello, world`，用于本地探活。
+- `POST /reload_user` 与 `POST /refresh_preset` 只负责提交异步任务，接口立即返回 `ok`；真正的规则加载与下载在后台任务中执行。
+- `autoproxy2 reload-user-rules` 与 `autoproxy2 refresh-preset-rules` 会读取本地 `config.json` 后调用同一组管理 HTTP 端点；`autoproxy2 status` 当前仅输出本地提示文本，不访问管理服务。
+
+## 真实 HTTP 代理链路
+1. `ProxyServer` 监听 `listen` 地址，为每个连接复用共享 `ProxyRuntime` 与当前规则状态。
+2. 普通 HTTP 请求进入 `handle_proxy_request` 后，会先读取最新 `RuleMatcher`，再通过 `ProxyRuntime::with_matcher` 复用既有连接池。
+3. 若请求行为 absolute-form，则直接使用原始 URI；否则通过 `Host` 头与路径重建目标 URL。
+4. 运行时根据目标主机做分流决策：命中规则且配置了 `upstream` 时走上游代理，否则走直连。
+5. 转发阶段使用 `reqwest` 发送真实 HTTP 请求，剔除 hop-by-hop 请求头；响应返回时保留状态码与大部分响应头，并追加 `Via: autoproxy2`。
+6. 当前真实链路仅覆盖 HTTP；CONNECT 请求在主代理入口直接返回 `501 CONNECT is not implemented`，尚未建立 HTTPS 隧道。

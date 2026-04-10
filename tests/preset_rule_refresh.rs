@@ -2,8 +2,8 @@ use std::{
     fs,
     net::SocketAddr,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
     sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+    sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -13,9 +13,9 @@ use autoproxy2::{
     updater::{load_rule_state, spawn_refresh_tasks},
 };
 use bytes::Bytes;
-use hyper::body::{Body, Frame, SizeHint};
 use http_body_util::Full;
 use hyper::body::Incoming;
+use hyper::body::{Body, Frame, SizeHint};
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioExecutor, TokioIo};
@@ -257,9 +257,7 @@ impl RefreshTestServer {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("测试 HTTP 服务应绑定成功");
-        let local_addr = listener
-            .local_addr()
-            .expect("测试 HTTP 服务应返回监听地址");
+        let local_addr = listener.local_addr().expect("测试 HTTP 服务应返回监听地址");
         let request_count = Arc::new(AtomicUsize::new(0));
         let response_completion_count = Arc::new(AtomicUsize::new(0));
         let response = Arc::new(Mutex::new(RefreshResponse {
@@ -395,7 +393,8 @@ impl CountingBody {
     fn record_completion(&mut self) {
         if !self.completion_recorded {
             self.completion_recorded = true;
-            self.response_completion_count.fetch_add(1, Ordering::SeqCst);
+            self.response_completion_count
+                .fetch_add(1, Ordering::SeqCst);
         }
     }
 }
