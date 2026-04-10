@@ -1,16 +1,64 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command as StdCommand, Stdio};
 use std::time::Duration;
 
 use anyhow::Context;
-use autoproxy2::http::server::HttpServer;
-use tempfile::tempdir;
-use tokio::time::sleep;
-#[cfg(unix)]
-use std::os::unix::net::UnixStream;
+use autoproxy2::http::{client::HttpClient, server::HttpServer};
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
+#[cfg(unix)]
+use std::os::unix::net::UnixStream;
+use tempfile::tempdir;
+use tokio::process::Command;
+use tokio::time::sleep;
+
+#[tokio::test]
+async fn http_client_constructs_without_proxy() -> anyhow::Result<()> {
+    let _client = HttpClient::new(None)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_client_downloads_text_without_proxy() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    let file_path = root.path().join("hello.txt");
+    fs::write(&file_path, "hello from client\n")?;
+
+    let server = HttpServer::spawn("127.0.0.1:0", root.path()).await?;
+    let client = HttpClient::new(None)?;
+
+    let body = client.download_text(&server.url("/hello.txt")).await?;
+    assert_eq!(body, "hello from client\n");
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_client_binary_prints_response_body() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    let file_path = root.path().join("hello.txt");
+    fs::write(&file_path, "hello from cli\n")?;
+
+    let server = HttpServer::spawn("127.0.0.1:0", root.path()).await?;
+    let binary = std::env::var("CARGO_BIN_EXE_http_client")
+        .context("Cargo 应为集成测试提供 http_client 二进制路径")?;
+    let output = Command::new(binary)
+        .arg("--url")
+        .arg(server.url("/hello.txt"))
+        .output()
+        .await
+        .context("运行 http_client 二进制应成功")?;
+
+    assert!(
+        output.status.success(),
+        "http_client 应零退出，stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout)?, "hello from cli\n");
+
+    Ok(())
+}
 
 #[tokio::test]
 async fn http_server_serves_hello_and_files() -> anyhow::Result<()> {
@@ -132,7 +180,7 @@ struct ChildGuard {
 }
 
 impl ChildGuard {
-    fn spawn(command: &mut Command) -> anyhow::Result<Self> {
+    fn spawn(command: &mut StdCommand) -> anyhow::Result<Self> {
         let child = command.spawn().context("启动 http_server 二进制失败")?;
         Ok(Self { child })
     }
@@ -161,7 +209,7 @@ async fn http_server_binary_prints_bound_addr_and_serves_files() -> anyhow::Resu
     let binary = std::env::var("CARGO_BIN_EXE_http_server")
         .context("Cargo 应为集成测试提供 http_server 二进制路径")?;
     let mut child = ChildGuard::spawn(
-        Command::new(binary)
+        StdCommand::new(binary)
             .arg("--listen")
             .arg("127.0.0.1:0")
             .arg("--root")
@@ -203,8 +251,12 @@ fn read_line_with_timeout_returns_error_when_newline_is_missing() -> anyhow::Res
         Ok(())
     });
 
-    let error = read_line_with_timeout(BufReader::new(reader), Duration::from_millis(50), "监听地址")
-        .expect_err("缺少换行且写端保持打开时应超时返回");
+    let error = read_line_with_timeout(
+        BufReader::new(reader),
+        Duration::from_millis(50),
+        "监听地址",
+    )
+    .expect_err("缺少换行且写端保持打开时应超时返回");
     assert!(
         format!("{error:#}").contains("等待监听地址输出超时"),
         "错误信息应说明等待 stdout 超时，实际为: {error:#}"
@@ -221,7 +273,7 @@ async fn http_server_binary_rejects_invalid_root_before_listening() -> anyhow::R
     let binary = std::env::var("CARGO_BIN_EXE_http_server")
         .context("Cargo 应为集成测试提供 http_server 二进制路径")?;
     let mut child = ChildGuard::spawn(
-        Command::new(binary)
+        StdCommand::new(binary)
             .arg("--listen")
             .arg("127.0.0.1:0")
             .arg("--root")
