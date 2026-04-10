@@ -23,16 +23,17 @@
    ./autoproxy2 serve
    ```
 2. 观察标准输出，确认出现 `proxy serving on ...`；如果配置了 `management`，还应看到 `management serving on ...`。
-3. 如需使用 `reload-user-rules`、`refresh-preset-rules` 或 `status` 等 CLI 运维命令，也应保证当前目录下存在可读取的 `config.json`，且其中已配置 `management`。
-4. 通过本机执行 `curl http://127.0.0.1:<management-port>/`，确认返回 `hello, world`。
-5. 通过本机执行：
+3. 如需使用 `reload-user-rules` 或 `refresh-preset-rules` 等 CLI 运维命令，应保证当前目录下存在可读取的 `config.json`，且其中已配置 `management`。
+4. `./autoproxy2 status` 当前只输出本地提示文本 `status requested`，不读取 `config.json`，也不依赖 `management`。
+5. 通过本机执行 `curl http://127.0.0.1:<management-port>/`，确认返回 `hello, world`。
+6. 通过本机执行：
    ```bash
    curl -X POST http://127.0.0.1:<management-port>/reload_user
    curl -X POST http://127.0.0.1:<management-port>/refresh_preset
    ```
    确认接口返回 `ok`。
-6. 结合业务环境发起至少两类 HTTP 请求：一类命中规则、应通过上游代理；一类未命中规则、应走直连。确认转发结果符合预期，并检查响应头包含 `Via: autoproxy2`。
-7. 若业务依赖 HTTPS CONNECT，请注意当前版本尚未实现隧道转发，不应直接替换已有 HTTPS 代理方案。
+7. 结合业务环境发起至少两类 HTTP 请求：一类命中规则、应通过上游代理；一类未命中规则、应走直连。确认转发结果符合预期，并检查响应头包含 `Via: autoproxy2`。
+8. 若业务依赖 HTTPS CONNECT，请注意当前版本尚未实现隧道转发，不应直接替换已有 HTTPS 代理方案。
 
 ## 回滚建议
 1. 保留上一版本的 `autoproxy2`、`config.json` 与 `rules/user.txt`。

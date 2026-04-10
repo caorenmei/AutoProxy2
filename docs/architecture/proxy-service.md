@@ -28,7 +28,8 @@
 - `management` 已配置时，主进程会在 loopback 地址上启动 `ManagementServer`。
 - `GET /` 返回固定文本 `hello, world`，用于本地探活。
 - `POST /reload_user` 与 `POST /refresh_preset` 只负责提交异步任务，接口立即返回 `ok`；真正的规则加载与下载在后台任务中执行。
-- `autoproxy2 reload-user-rules`、`autoproxy2 refresh-preset-rules` 与 `autoproxy2 status` 的运维入口当前都按需要先准备本地 `config.json`，并要求其中已配置 `management`；其中前两者会调用管理 HTTP 端点，`status` 目前仍只输出本地提示文本。
+- `autoproxy2 reload-user-rules` 与 `autoproxy2 refresh-preset-rules` 需要先准备本地 `config.json`，并要求其中已配置 `management`，随后会调用管理 HTTP 端点。
+- `autoproxy2 status` 当前只输出本地提示文本 `status requested`，不读取 `config.json`，也不依赖 `management`。
 
 ## 真实 HTTP 代理链路
 1. `ProxyServer` 监听 `listen` 地址，为每个连接复用共享 `ProxyRuntime` 与当前规则状态。

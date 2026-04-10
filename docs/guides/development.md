@@ -19,7 +19,7 @@ cargo run --bin http_client -- --url http://example.com --proxy http://127.0.0.1
 ```
 
 ### 触发规则维护命令
-以下 CLI 运维命令当前都按统一入口约束要求先准备当前目录下的 `config.json`，并确保其中已配置 `management`；其中 `status` 目前仍只输出本地提示文本。
+`reload-user-rules` 与 `refresh-preset-rules` 需要先准备当前目录下可读取的 `config.json`，并确保其中已配置 `management`。`status` 当前只输出本地提示文本 `status requested`，不读取 `config.json`，也不依赖 `management`。
 
 ```bash
 cargo run --bin autoproxy2 -- reload-user-rules

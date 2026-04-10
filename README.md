@@ -41,7 +41,7 @@ cargo run --bin autoproxy2 -- serve
 ```
 
 ### 触发本地管理命令
-以下命令当前都应在可读取 `config.json` 且已配置 `management` 的前提下执行。`reload-user-rules` 与 `refresh-preset-rules` 会继续请求其中配置的管理地址；`status` 目前仍只输出本地提示文本，但运维与使用文档按当前命令入口约束统一要求先准备 `config.json` 与 `management`。
+`reload-user-rules` 与 `refresh-preset-rules` 需要在当前目录存在可读取的 `config.json`，且其中已配置 `management`，命令会继续请求该管理地址。`status` 当前只输出本地提示文本 `status requested`，不读取 `config.json`，也不依赖 `management`。
 
 ```bash
 cargo run --bin autoproxy2 -- reload-user-rules

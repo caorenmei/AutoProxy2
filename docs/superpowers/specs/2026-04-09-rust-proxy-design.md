@@ -152,15 +152,7 @@ autoproxy2 refresh preset-rules
 autoproxy2 status
 ```
 
-管理通道采用跨平台本地 TCP 控制端口，仅监听 `127.0.0.1`。CLI 子命令向该端口发送控制消息，服务返回执行结果或状态信息。
-
-`status` 至少输出：
-
-1. 当前规则快照版本
-2. 用户规则最后加载时间
-3. 预设规则最后成功刷新时间
-4. 上一次刷新失败原因
-5. 当前上游代理配置状态
+当前实现中，`reload user-rules` 与 `refresh preset-rules` 通过本地管理端口触发对应操作；`status` 仅在 CLI 本地输出提示文本 `status requested`，不通过管理端口读取运行状态。
 
 ## 错误处理
 
@@ -176,7 +168,7 @@ autoproxy2 status
 3. **AutoProxy 解析测试**：验证 base64 解码、规则提取与异常输入处理。
 4. **规则匹配测试**：验证命中、未命中、子域名匹配和并集合并逻辑。
 5. **代理决策测试**：验证 HTTP 与 `CONNECT` 请求在命中/未命中场景下的分流结果。
-6. **管理命令测试**：验证 `reload`、`refresh`、`status` 与本地控制通道的基本行为。
+6. **管理命令测试**：验证 `reload`、`refresh` 通过本地管理端口触发的基本行为，以及 `status` 输出本地提示文本的当前行为。
 
 ## 文档交付物
 
@@ -219,6 +211,6 @@ autoproxy2 status
 2. HTTP 请求与 HTTPS `CONNECT` 请求均可依据规则决定直连或走上游代理。
 3. 用户规则支持 txt 通配符域名，并可自动重载与手动重载。
 4. 预设规则支持 AutoProxy 在线拉取、base64 解码、定时刷新与手动刷新。
-5. `status` 可查看当前规则与刷新状态。
+5. `status` 当前会输出本地提示文本 `status requested`。
 6. 出现规则更新失败时，服务继续使用上一版有效规则运行。
 7. `docs/architecture/`、`docs/guides/`、`docs/workflows/` 中补齐与实现一致的架构、开发、部署与业务流程文档。

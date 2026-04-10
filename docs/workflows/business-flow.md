@@ -26,7 +26,8 @@
 2. 运维或本地脚本通过 `GET /` 做探活检查。
 3. 运维或 CLI 通过 `POST /reload_user` 触发用户规则异步重载，通过 `POST /refresh_preset` 触发预设规则异步刷新。
 4. 管理接口返回 `ok` 表示任务已提交；真正的规则读取、下载与替换在后台任务中完成。
-5. `autoproxy2 reload-user-rules`、`autoproxy2 refresh-preset-rules` 与 `autoproxy2 status` 的运维入口当前统一要求先准备可读取的 `config.json`，并确保其中已配置 `management`；其中前两者会复用同一管理 HTTP 流程，`status` 目前仍只输出本地提示文本。
+5. `autoproxy2 reload-user-rules` 与 `autoproxy2 refresh-preset-rules` 需要先准备可读取的 `config.json`，并确保其中已配置 `management`；两者会复用同一管理 HTTP 流程。
+6. `autoproxy2 status` 当前只输出本地提示文本 `status requested`，不读取 `config.json`，也不依赖 `management`。
 
 ## 运维观察点
 - `management` 只能配置为 loopback 地址，任何非本地 IP 都会在配置加载阶段被拒绝。
