@@ -70,7 +70,9 @@ fn load_config() -> anyhow::Result<AppConfig> {
 async fn serve() -> anyhow::Result<()> {
     let config = load_config()?;
     let _management_server = if let Some(management) = config.management.as_deref() {
-        Some(ManagementServer::spawn(management, || {}, || {}).await?)
+        let server = ManagementServer::spawn(management, || Ok(()), || Ok(())).await?;
+        println!("management serving on {}", server.local_addr());
+        Some(server)
     } else {
         None
     };

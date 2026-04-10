@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 use crate::http::client::HttpClient;
 
 type ResponseBody = Full<Bytes>;
-type Callback = Arc<dyn Fn() + Send + Sync>;
+type Callback = Arc<dyn Fn() -> anyhow::Result<()> + Send + Sync>;
 
 /// 本地控制命令。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,8 +68,8 @@ impl ManagementServer {
         on_refresh: Refresh,
     ) -> anyhow::Result<Self>
     where
-        Reload: Fn() + Send + Sync + 'static,
-        Refresh: Fn() + Send + Sync + 'static,
+        Reload: Fn() -> anyhow::Result<()> + Send + Sync + 'static,
+        Refresh: Fn() -> anyhow::Result<()> + Send + Sync + 'static,
     {
         let listener = TcpListener::bind(listen)
             .await
@@ -209,14 +209,8 @@ async fn handle_request(
 ) -> Result<Response<ResponseBody>, Infallible> {
     let response = match (request.method(), request.uri().path()) {
         (&Method::GET, "/") => text_response(StatusCode::OK, "hello, world"),
-        (&Method::POST, "/reload_user") => {
-            (callbacks.on_reload)();
-            text_response(StatusCode::OK, "ok")
-        }
-        (&Method::POST, "/refresh_preset") => {
-            (callbacks.on_refresh)();
-            text_response(StatusCode::OK, "ok")
-        }
+        (&Method::POST, "/reload_user") => callback_response(&callbacks.on_reload),
+        (&Method::POST, "/refresh_preset") => callback_response(&callbacks.on_refresh),
         (&Method::GET, "/reload_user")
         | (&Method::GET, "/refresh_preset")
         | (&Method::POST, "/") => {
@@ -226,6 +220,13 @@ async fn handle_request(
     };
 
     Ok(response)
+}
+
+fn callback_response(callback: &Callback) -> Response<ResponseBody> {
+    match callback() {
+        Ok(()) => text_response(StatusCode::OK, "ok"),
+        Err(error) => text_response(StatusCode::INTERNAL_SERVER_ERROR, &error.to_string()),
+    }
 }
 
 async fn trigger_management_endpoint(management: &str, path: &str) -> anyhow::Result<()> {
