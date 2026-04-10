@@ -1,6 +1,11 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::SocketAddr;
 use std::process::{Child, Command as StdCommand, Stdio};
+use std::sync::{
+    Arc, LazyLock, Mutex, MutexGuard,
+    atomic::{AtomicUsize, Ordering},
+};
 use std::time::Duration;
 
 use anyhow::Context;
@@ -10,8 +15,11 @@ use std::os::unix::fs::symlink;
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use tempfile::tempdir;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader as TokioBufReader};
+use tokio::net::TcpListener;
 use tokio::process::Command;
-use tokio::time::sleep;
+use tokio::task::JoinHandle;
+use tokio::time::{sleep, timeout};
 
 #[tokio::test]
 async fn http_client_constructs_without_proxy() -> anyhow::Result<()> {
@@ -56,6 +64,89 @@ async fn http_client_binary_prints_response_body() -> anyhow::Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(String::from_utf8(output.stdout)?, "hello from cli\n");
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_client_downloads_text_without_reading_env_proxy() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    let file_path = root.path().join("hello.txt");
+    fs::write(&file_path, "hello without env proxy\n")?;
+
+    let server = HttpServer::spawn("127.0.0.1:0", root.path()).await?;
+    let proxy = FakeProxy::spawn().await?;
+    let client = {
+        let _env = EnvVarGuard::set(&[
+            ("HTTP_PROXY", Some(proxy.url())),
+            ("http_proxy", Some(proxy.url())),
+            ("ALL_PROXY", Some(proxy.url())),
+            ("all_proxy", Some(proxy.url())),
+            ("NO_PROXY", Some(String::new())),
+            ("no_proxy", Some(String::new())),
+        ]);
+        HttpClient::new(None)?
+    };
+
+    let body = client.download_text(&server.url("/hello.txt")).await?;
+    assert_eq!(body, "hello without env proxy\n");
+    assert_eq!(
+        proxy.request_count(),
+        0,
+        "new(None) 应显式禁用环境代理"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_client_binary_uses_explicit_proxy() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    let file_path = root.path().join("hello.txt");
+    fs::write(&file_path, "hello through proxy\n")?;
+
+    let server = HttpServer::spawn("127.0.0.1:0", root.path()).await?;
+    let proxy = FakeProxy::spawn().await?;
+    let binary = std::env::var("CARGO_BIN_EXE_http_client")
+        .context("Cargo 应为集成测试提供 http_client 二进制路径")?;
+    let output = Command::new(binary)
+        .arg("--url")
+        .arg(server.url("/hello.txt"))
+        .arg("--proxy")
+        .arg(proxy.url())
+        .output()
+        .await
+        .context("运行带显式代理的 http_client 二进制应成功")?;
+
+    assert!(
+        output.status.success(),
+        "http_client 应零退出，stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8(output.stdout)?, "hello through proxy\n");
+    assert_eq!(
+        proxy.request_count(),
+        1,
+        "--proxy 应驱动请求通过显式代理转发"
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_client_shared_client_has_default_timeout() -> anyhow::Result<()> {
+    let server = StallServer::spawn().await?;
+    let client = HttpClient::new(None)?;
+
+    let result = timeout(Duration::from_secs(6), client.download_text(&server.url())).await;
+    let error = result
+        .expect("共享客户端应在默认超时内返回错误")
+        .expect_err("无响应服务应触发共享客户端默认超时");
+    let message = format!("{error:#}");
+    assert!(
+        message.contains("下载文本失败"),
+        "超时错误应保留请求上下文，实际为: {message}"
+    );
 
     Ok(())
 }
@@ -177,6 +268,130 @@ async fn http_server_rejects_symlink_escaping_root() -> anyhow::Result<()> {
 
 struct ChildGuard {
     child: Child,
+}
+
+static ENV_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+struct EnvVarGuard {
+    _lock: MutexGuard<'static, ()>,
+    saved: Vec<(&'static str, Option<String>)>,
+}
+
+impl EnvVarGuard {
+    fn set(overrides: &[(&'static str, Option<String>)]) -> Self {
+        let lock = ENV_LOCK.lock().expect("环境变量锁不应中毒");
+        let saved = overrides
+            .iter()
+            .map(|(key, value)| {
+                let previous = std::env::var(key).ok();
+                unsafe {
+                    match value {
+                        Some(value) => std::env::set_var(key, value),
+                        None => std::env::remove_var(key),
+                    }
+                }
+                (*key, previous)
+            })
+            .collect();
+
+        Self { _lock: lock, saved }
+    }
+}
+
+impl Drop for EnvVarGuard {
+    fn drop(&mut self) {
+        for (key, value) in self.saved.drain(..).rev() {
+            unsafe {
+                match value {
+                    Some(value) => std::env::set_var(key, value),
+                    None => std::env::remove_var(key),
+                }
+            }
+        }
+    }
+}
+
+struct FakeProxy {
+    addr: SocketAddr,
+    request_count: Arc<AtomicUsize>,
+    task: JoinHandle<()>,
+}
+
+impl FakeProxy {
+    async fn spawn() -> anyhow::Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .context("启动 fake proxy 监听器失败")?;
+        let addr = listener.local_addr().context("读取 fake proxy 地址失败")?;
+        let request_count = Arc::new(AtomicUsize::new(0));
+        let request_count_in_task = Arc::clone(&request_count);
+
+        let task = tokio::spawn(async move {
+            while let Ok((stream, _)) = listener.accept().await {
+                if let Err(error) =
+                    handle_proxy_connection(stream, Arc::clone(&request_count_in_task)).await
+                {
+                    panic!("fake proxy 处理请求失败: {error:#}");
+                }
+            }
+        });
+
+        Ok(Self {
+            addr,
+            request_count,
+            task,
+        })
+    }
+
+    fn url(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+
+    fn request_count(&self) -> usize {
+        self.request_count.load(Ordering::SeqCst)
+    }
+}
+
+impl Drop for FakeProxy {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+struct StallServer {
+    addr: SocketAddr,
+    task: JoinHandle<()>,
+}
+
+impl StallServer {
+    async fn spawn() -> anyhow::Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .context("启动 stall server 监听器失败")?;
+        let addr = listener
+            .local_addr()
+            .context("读取 stall server 地址失败")?;
+        let task = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let _ = TokioBufReader::new(&mut stream)
+                    .read_line(&mut String::new())
+                    .await;
+                sleep(Duration::from_secs(30)).await;
+            }
+        });
+
+        Ok(Self { addr, task })
+    }
+
+    fn url(&self) -> String {
+        format!("http://{}/stall", self.addr)
+    }
+}
+
+impl Drop for StallServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
 }
 
 impl ChildGuard {
@@ -375,4 +590,77 @@ async fn wait_for_success(
     }
 
     Err(last_error.unwrap_or_else(|| anyhow::anyhow!("请求未返回结果")))
+}
+
+async fn handle_proxy_connection(
+    stream: tokio::net::TcpStream,
+    request_count: Arc<AtomicUsize>,
+) -> anyhow::Result<()> {
+    let (read_half, mut write_half) = stream.into_split();
+    let mut reader = TokioBufReader::new(read_half);
+    let mut request_line = String::new();
+    reader
+        .read_line(&mut request_line)
+        .await
+        .context("fake proxy 应读取请求行")?;
+    anyhow::ensure!(
+        !request_line.is_empty(),
+        "fake proxy 收到空请求行"
+    );
+
+    loop {
+        let mut header = String::new();
+        reader
+            .read_line(&mut header)
+            .await
+            .context("fake proxy 应读取请求头")?;
+        if header == "\r\n" || header.is_empty() {
+            break;
+        }
+    }
+
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().context("fake proxy 请求行缺少方法")?;
+    let url = parts.next().context("fake proxy 请求行缺少 URL")?;
+    let version = parts
+        .next()
+        .context("fake proxy 请求行缺少 HTTP 版本")?;
+    anyhow::ensure!(method == "GET", "fake proxy 仅支持 GET 请求");
+    anyhow::ensure!(
+        url.starts_with("http://"),
+        "显式代理请求应使用 absolute-form URL，实际为: {url}"
+    );
+
+    request_count.fetch_add(1, Ordering::SeqCst);
+
+    let upstream = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .context("构建 fake proxy 上游客户端失败")?;
+    let upstream_response = upstream
+        .get(url)
+        .send()
+        .await
+        .with_context(|| format!("fake proxy 转发请求失败: {url}"))?;
+    let status = upstream_response.status();
+    let body = upstream_response
+        .bytes()
+        .await
+        .with_context(|| format!("fake proxy 读取上游响应失败: {url}"))?;
+
+    let response_head = format!(
+        "{version} {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        status.as_str(),
+        body.len()
+    );
+    write_half
+        .write_all(response_head.as_bytes())
+        .await
+        .context("fake proxy 写入响应头失败")?;
+    write_half
+        .write_all(&body)
+        .await
+        .context("fake proxy 写入响应体失败")?;
+
+    Ok(())
 }

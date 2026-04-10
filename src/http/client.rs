@@ -1,4 +1,7 @@
 use anyhow::Context;
+use std::time::Duration;
+
+const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// 可复用的最小 HTTP 客户端。
 ///
@@ -30,14 +33,15 @@ impl HttpClient {
     /// # 异常
     /// - 本方法不会抛出异常；所有失败都通过 `Result` 返回。
     pub fn new(proxy: Option<&str>) -> anyhow::Result<Self> {
-        let mut builder = reqwest::Client::builder();
-        builder = match proxy {
-            Some(proxy) => builder.proxy(
+        let mut builder = reqwest::Client::builder()
+            .timeout(DEFAULT_HTTP_TIMEOUT)
+            .no_proxy();
+        if let Some(proxy) = proxy {
+            builder = builder.proxy(
                 reqwest::Proxy::all(proxy)
                     .with_context(|| format!("解析 HTTP 代理失败: {proxy}"))?,
-            ),
-            None => builder.no_proxy(),
-        };
+            );
+        }
 
         let client = builder.build().context("构建 HTTP 客户端失败")?;
         Ok(Self { client })
