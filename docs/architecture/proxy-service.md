@@ -3,7 +3,7 @@
 ## 模块划分
 - `config`：读取并校验 `config.json`，当前主流程围绕 `listen`、`upstream`、`preset_rules`、`user_rules`、`management` 这些核心字段展开；其中 `management` 只能绑定 loopback 地址。文档中的字段列表用于说明当前实现关注的核心配置，不把顶层 `AppConfig` / `user_rules` 对未知字段的处理表述为已完全收紧的稳定契约；当前仅 `PresetRulesConfig` 明确拒绝未知字段。
 - `rules`：负责解析用户规则与 AutoProxy base64 预设规则，并通过 `RuleMatcher` 提供统一域名匹配能力。
-- `http`：提供共享 HTTP 组件；`http::client::HttpClient` 统一封装直连请求，供预设规则下载、管理接口调用与独立 `http_client` 二进制复用；`http::server::HttpServer` 提供最小静态文件服务，供独立 `http_server` 二进制和测试复用。
+- `http`：提供共享 HTTP 组件；`http::client::HttpClient` 统一封装直连与显式代理请求，供主程序启动阶段、预设规则周期刷新与管理触发流程复用；`http::server::HttpServer` 提供最小静态文件服务，供测试复用。
 - `proxy`：封装 HTTP 请求分流与真实转发链路；`ProxyRuntime` 维护可复用的直连 / 上游 `reqwest::Client` 连接池，并在请求级别替换最新 `RuleMatcher`。
 - `state`：定义共享规则快照抽象，提供版本号与匹配器的原子替换能力，供库级规则刷新场景复用。
 - `updater`：封装规则合并、初始加载与周期刷新辅助逻辑，负责把用户规则与预设规则收敛为统一匹配器。
@@ -11,9 +11,9 @@
 - `main`：组装配置加载、初始规则构建、代理监听、管理监听与周期刷新任务。
 
 ## 共享 HTTP 组件
-1. `http_client` 二进制直接复用 `HttpClient`，支持 `--url` 与可选 `--proxy` 参数。
-2. `http_server` 二进制直接复用 `HttpServer`，支持 `--listen` 与 `--root` 参数，为本地联调提供最小静态文件服务。
-3. 主代理中的预设规则下载与管理命令触发均通过统一 HTTP 客户端完成，避免在不同路径重复实现请求逻辑。
+1. `HttpClient` 是库级共享组件，支持直连与显式代理两种模式。
+2. 当前主程序在启动阶段下载预设规则，以及周期性预设规则刷新与通过管理接口触发的刷新流程，默认都复用 `HttpClient::new(None)` 直连执行。
+3. `HttpServer` 是库级共享组件，当前主要供测试场景复用最小静态文件服务能力。
 4. `HttpClient::new(None)` 会显式关闭系统代理，当前预设规则下载固定走直连链路，不经 `upstream`。
 
 ## 规则刷新与状态切换

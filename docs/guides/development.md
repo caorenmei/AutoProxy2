@@ -11,13 +11,6 @@
 cargo run --bin autoproxy2 -- serve
 ```
 
-### 调试共享 HTTP 组件
-```bash
-cargo run --bin http_server -- --listen 127.0.0.1:8081 --root rules
-cargo run --bin http_client -- --url http://127.0.0.1:8081/user.txt
-cargo run --bin http_client -- --url http://example.com --proxy http://127.0.0.1:8080
-```
-
 ### 触发规则维护命令
 `reload-user-rules` 与 `refresh-preset-rules` 需要先准备当前目录下可读取的 `config.json`，并确保其中已配置 `management`。两条命令会等待管理接口返回真实结果：成功时正常退出，失败时带错误退出。`status` 当前只输出本地提示文本 `status requested`，不读取 `config.json`，也不依赖 `management`。
 
