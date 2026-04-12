@@ -3,13 +3,11 @@
 ## 构建发布产物
 1. 在目标提交上执行：
    ```bash
-   cargo build --release --bins
+   cargo build --release
    ```
 2. 获取以下产物：
    - `target/release/autoproxy2`
-   - `target/release/http_server`
-   - `target/release/http_client`
-3. 其中生产环境真正需要常驻运行的是 `autoproxy2`；`http_server` 与 `http_client` 主要用于联调、诊断或集成测试。
+3. 发布与部署阶段只需下发 `autoproxy2`；`http` 模块作为库代码内嵌于主程序，没有独立构建产物，其他共享 HTTP 组件仅随主程序一起编译。
 
 ## 下发运行时文件
 1. 下发 `config.json`，至少覆盖当前运行主流程依赖的核心字段：`listen`、`upstream`、`preset_rules`、`user_rules`、`management`。该列表用于部署示例与验收说明，不表示顶层 `AppConfig` / `user_rules` 已对所有未知字段实施统一拒绝；当前仅 `PresetRulesConfig` 明确拒绝未知字段。

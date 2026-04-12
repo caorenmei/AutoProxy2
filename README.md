@@ -4,8 +4,6 @@ AutoProxy2 是一个使用 Rust 编写的 HTTP 代理分流服务。当前版本
 
 ## 编译目标
 - `autoproxy2`：主代理进程，负责加载配置、启动 HTTP 代理、维护规则快照，并暴露本地管理 HTTP 接口。
-- `http_server`：最小静态文件 HTTP 服务，可用于本地联调、测试规则文件下载链路。
-- `http_client`：最小 HTTP 客户端，可选经代理访问目标 URL，便于验证直连或代理请求路径。
 
 ## 当前配置模型
 当前 `config.json` 的核心字段示例如下，不再使用旧版 `encoding`、`fetch_via_upstream`、`local_cache_path`。以下内容用于说明当前主流程依赖的关键字段，不将顶层 `AppConfig` / `user_rules` 的未知字段处理描述为既有稳定契约；当前仅 `PresetRulesConfig` 明确拒绝未知字段。
@@ -47,13 +45,6 @@ cargo run --bin autoproxy2 -- serve
 cargo run --bin autoproxy2 -- reload-user-rules
 cargo run --bin autoproxy2 -- refresh-preset-rules
 cargo run --bin autoproxy2 -- status
-```
-
-### 运行共享 HTTP 组件示例
-```bash
-cargo run --bin http_server -- --listen 127.0.0.1:8081 --root rules
-cargo run --bin http_client -- --url http://127.0.0.1:8081/user.txt
-cargo run --bin http_client -- --url http://example.com --proxy http://127.0.0.1:8080
 ```
 
 ## 管理 HTTP 接口
