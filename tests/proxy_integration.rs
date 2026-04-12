@@ -50,7 +50,8 @@ async fn downstream_proxy_refreshes_route_across_upstream_proxy_chain() -> anyho
             "{{\n  \"listen\": \"127.0.0.1:0\",\n  \"upstream\": \"http://{upstream_addr}\",\n  \"preset_rules\": {{\n    \"url\": \"http://{origin_addr}/gfwlist.txt\",\n    \"refresh_interval_seconds\": 1\n  }},\n  \"user_rules\": {{\n    \"path\": \"rules/user.txt\"\n  }}\n}}\n"
         ),
     )?;
-    let (mut downstream, downstream_addr, downstream_stderr) = spawn_autoproxy(&downstream_root).await?;
+    let (mut downstream, downstream_addr, downstream_stderr) =
+        spawn_autoproxy(&downstream_root).await?;
 
     let output = run_curl(
         Some(&format!("http://{downstream_addr}")),
@@ -61,10 +62,20 @@ async fn downstream_proxy_refreshes_route_across_upstream_proxy_chain() -> anyho
     assert!(output.status.success(), "{output:#?}");
     assert_eq!(String::from_utf8(output.stdout)?, "hello through runtime\n");
 
-    wait_for_via_count(&downstream_addr, &format!("http://{origin_addr}/payload.txt"), 2).await?;
+    wait_for_via_count(
+        &downstream_addr,
+        &format!("http://{origin_addr}/payload.txt"),
+        2,
+    )
+    .await?;
 
     write_gfwlist(&origin_root.join("gfwlist.txt"), &["example.com"])?;
-    wait_for_via_count(&downstream_addr, &format!("http://{origin_addr}/payload.txt"), 1).await?;
+    wait_for_via_count(
+        &downstream_addr,
+        &format!("http://{origin_addr}/payload.txt"),
+        1,
+    )
+    .await?;
 
     shutdown_child(&mut downstream).await?;
     shutdown_child(&mut upstream).await?;
