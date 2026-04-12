@@ -26,15 +26,15 @@ use tokio::time::{Instant, sleep, timeout};
 #[tokio::test]
 async fn downstream_proxy_refreshes_route_across_upstream_proxy_chain() -> anyhow::Result<()> {
     let root = create_test_root("proxy-integration");
-    let server_root = root.join("http-server");
+    let origin_root = root.join("origin");
     let upstream_root = root.join("upstream");
     let downstream_root = root.join("downstream");
-    std::fs::create_dir_all(&server_root)?;
+    std::fs::create_dir_all(&origin_root)?;
     std::fs::create_dir_all(upstream_root.join("rules"))?;
     std::fs::create_dir_all(downstream_root.join("rules"))?;
 
-    std::fs::write(server_root.join("payload.txt"), "hello through runtime\n")?;
-    write_gfwlist(&server_root.join("gfwlist.txt"), &["127.0.0.1"])?;
+    std::fs::write(origin_root.join("payload.txt"), "hello through runtime\n")?;
+    write_gfwlist(&origin_root.join("gfwlist.txt"), &["127.0.0.1"])?;
     std::fs::write(upstream_root.join("rules/user.txt"), "")?;
     std::fs::write(downstream_root.join("rules/user.txt"), "")?;
     std::fs::write(
@@ -42,51 +42,47 @@ async fn downstream_proxy_refreshes_route_across_upstream_proxy_chain() -> anyho
         "{\n  \"listen\": \"127.0.0.1:0\",\n  \"user_rules\": {\n    \"path\": \"rules/user.txt\"\n  }\n}\n",
     )?;
 
-    let (mut http_server, http_addr, http_stderr) = spawn_http_server(&server_root).await?;
+    let (mut origin, origin_addr, origin_stderr) = spawn_python_http_server(&origin_root).await?;
     let (mut upstream, upstream_addr, upstream_stderr) = spawn_autoproxy(&upstream_root).await?;
-
     std::fs::write(
         downstream_root.join("config.json"),
         format!(
-            "{{\n  \"listen\": \"127.0.0.1:0\",\n  \"upstream\": \"http://{upstream_addr}\",\n  \"preset_rules\": {{\n    \"url\": \"http://{http_addr}/gfwlist.txt\",\n    \"refresh_interval_seconds\": 1\n  }},\n  \"user_rules\": {{\n    \"path\": \"rules/user.txt\"\n  }}\n}}\n"
+            "{{\n  \"listen\": \"127.0.0.1:0\",\n  \"upstream\": \"http://{upstream_addr}\",\n  \"preset_rules\": {{\n    \"url\": \"http://{origin_addr}/gfwlist.txt\",\n    \"refresh_interval_seconds\": 1\n  }},\n  \"user_rules\": {{\n    \"path\": \"rules/user.txt\"\n  }}\n}}\n"
         ),
     )?;
-
     let (mut downstream, downstream_addr, downstream_stderr) =
         spawn_autoproxy(&downstream_root).await?;
-    let target_url = format!("http://{http_addr}/payload.txt");
 
-    let client_output = Command::new(
-        std::env::var("CARGO_BIN_EXE_http_client")
-            .context("Cargo 应为集成测试提供 http_client 二进制路径")?,
+    let output = run_curl(
+        Some(&format!("http://{downstream_addr}")),
+        &format!("http://{origin_addr}/payload.txt"),
+        &[],
     )
-    .arg("--url")
-    .arg(&target_url)
-    .arg("--proxy")
-    .arg(format!("http://{downstream_addr}"))
-    .output()
     .await?;
-    assert!(
-        client_output.status.success(),
-        "http_client 应成功访问下游代理，stderr: {}",
-        String::from_utf8_lossy(&client_output.stderr)
-    );
-    assert_eq!(
-        String::from_utf8(client_output.stdout)?,
-        "hello through runtime\n"
-    );
+    assert!(output.status.success(), "{output:#?}");
+    assert_eq!(String::from_utf8(output.stdout)?, "hello through runtime\n");
 
-    wait_for_via_count(&downstream_addr, &target_url, 2).await?;
+    wait_for_via_count(
+        &downstream_addr,
+        &format!("http://{origin_addr}/payload.txt"),
+        2,
+    )
+    .await?;
 
-    write_gfwlist(&server_root.join("gfwlist.txt"), &["example.com"])?;
-    wait_for_via_count(&downstream_addr, &target_url, 1).await?;
+    write_gfwlist(&origin_root.join("gfwlist.txt"), &["example.com"])?;
+    wait_for_via_count(
+        &downstream_addr,
+        &format!("http://{origin_addr}/payload.txt"),
+        1,
+    )
+    .await?;
 
     shutdown_child(&mut downstream).await?;
     shutdown_child(&mut upstream).await?;
-    shutdown_child(&mut http_server).await?;
+    shutdown_child(&mut origin).await?;
     let _ = downstream_stderr.await?;
     let _ = upstream_stderr.await?;
-    let _ = http_stderr.await?;
+    let _ = origin_stderr.await?;
     std::fs::remove_dir_all(&root)?;
     Ok(())
 }
@@ -261,24 +257,51 @@ async fn wait_for_via_count(
     }
 }
 
-async fn spawn_http_server(
+async fn spawn_python_http_server(
     root: &Path,
 ) -> anyhow::Result<(Child, String, JoinHandle<Vec<String>>)> {
-    let binary = std::env::var("CARGO_BIN_EXE_http_server")
-        .context("Cargo 应为集成测试提供 http_server 二进制路径")?;
-    let mut child = Command::new(binary)
-        .arg("--listen")
-        .arg("127.0.0.1:0")
-        .arg("--root")
+    let script = r#"
+import functools, http.server, socketserver, sys
+class Server(socketserver.TCPServer):
+    allow_reuse_address = True
+directory = sys.argv[1]
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=directory)
+with Server(("127.0.0.1", 0), handler) as server:
+    host, port = server.server_address
+    print(f"{host}:{port}", flush=True)
+    server.serve_forever()
+"#;
+
+    let mut child = Command::new("python3")
+        .arg("-u")
+        .arg("-c")
+        .arg(script)
         .arg(root)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()?;
-    let stdout = child.stdout.take().expect("应捕获 http_server stdout");
-    let stderr = child.stderr.take().expect("应捕获 http_server stderr");
+    let stdout = child.stdout.take().expect("应捕获 python stdout");
+    let stderr = child.stderr.take().expect("应捕获 python stderr");
     let stderr_task = collect_stderr(stderr);
     let address = wait_for_address(stdout, "").await?;
     Ok((child, address, stderr_task))
+}
+
+async fn run_curl(
+    proxy: Option<&str>,
+    url: &str,
+    extra_args: &[&str],
+) -> anyhow::Result<std::process::Output> {
+    let mut command = Command::new("curl");
+    command
+        .arg("--silent")
+        .arg("--show-error")
+        .arg("--fail")
+        .args(extra_args);
+    if let Some(proxy) = proxy {
+        command.arg("-x").arg(proxy);
+    }
+    Ok(command.arg(url).output().await?)
 }
 
 async fn spawn_autoproxy(
